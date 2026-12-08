@@ -1,0 +1,1466 @@
+# Golden questions for domain `product` (format: evals/README.md).
+# check_sql reads the SILVER tables only (silver.transactions, silver.articles), never the
+# marts or facts, and is written independently of the dbt mart SQL: ISO weeks come from date_trunc('week', t_dat); rule
+# values are placeholders ({top_articles_share}, {launch_warmup_weeks}, {data_start_date}, {as_of_date}) filled by the
+# runner from the `vars:` of warehouse/dbt/dbt_project.yml. Expected values are computed at test time; nothing is stored here.
+# Top 1% rule (BR12): inside each row rank articles by sales desc, article_id asc and take max(1, ceil(share x articles_sold)).
+# Generated once from a template and then maintained by hand; ids are stable (gq_<metric|family>_<scenario>).
+# Closure window = ISO weeks 2020-W12..W20 (2020-03-16..2020-06-01).
+questions:
+  - id: gq_product_all_ltd_total
+    question: "What are all product metrics for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "ltd", "domain": "product"}
+    covers: ["Q13"]
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select '(All)' as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where true
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select 'LTD' as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver. BR12: top1pct_articles = max(1, ceil(top_articles_share x articles_sold)), ranked by sales desc then article_id asc. BR08: new_articles excludes articles first sold inside the first launch_warmup_weeks weeks of the data. Price index, not currency."
+  - id: gq_product_all_wk10_total
+    question: "What are all product metrics for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W10"]}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select '(All)' as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver. BR12: top1pct_articles = max(1, ceil(top_articles_share x articles_sold)), ranked by sales desc then article_id asc. BR08: new_articles excludes articles first sold inside the first launch_warmup_weeks weeks of the data. Price index, not currency."
+  - id: gq_product_all_wk16_total
+    question: "What are all product metrics for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W16"]}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select '(All)' as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver. BR12: top1pct_articles = max(1, ceil(top_articles_share x articles_sold)), ranked by sales desc then article_id asc. BR08: new_articles excludes articles first sold inside the first launch_warmup_weeks weeks of the data. Price index, not currency."
+  - id: gq_product_all_m202004_total
+    question: "What are all product metrics for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "month", "domain": "product", "periods": ["2020-04"]}
+    covers: ["Q13"]
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select '(All)' as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver. BR12: top1pct_articles = max(1, ceil(top_articles_share x articles_sold)), ranked by sales desc then article_id asc. BR08: new_articles excludes articles first sold inside the first launch_warmup_weeks weeks of the data. Price index, not currency."
+  - id: gq_product_by_index_group_ltd
+    question: "What are all product metrics by index_group for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "ltd", "domain": "product", "breakdown": "index_group"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.index_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where true
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select 'LTD' as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one index_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_index_group_wk10
+    question: "What are all product metrics by index_group for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W10"], "breakdown": "index_group"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.index_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one index_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_index_group_wk16
+    question: "What are all product metrics by index_group for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W16"], "breakdown": "index_group"}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.index_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one index_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_index_group_m202004
+    question: "What are all product metrics by index_group for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "month", "domain": "product", "periods": ["2020-04"], "breakdown": "index_group"}
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.index_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one index_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_product_type_ltd
+    question: "What are all product metrics by product_type for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "ltd", "domain": "product", "breakdown": "product_type"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.product_type_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where true
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select 'LTD' as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one product_type value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_product_type_wk10
+    question: "What are all product metrics by product_type for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W10"], "breakdown": "product_type"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.product_type_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one product_type value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_product_type_wk16
+    question: "What are all product metrics by product_type for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W16"], "breakdown": "product_type"}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.product_type_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one product_type value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_product_type_m202004
+    question: "What are all product metrics by product_type for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "month", "domain": "product", "periods": ["2020-04"], "breakdown": "product_type"}
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.product_type_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one product_type value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_garment_group_ltd
+    question: "What are all product metrics by garment_group for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "ltd", "domain": "product", "breakdown": "garment_group"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.garment_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where true
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select 'LTD' as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one garment_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_garment_group_wk10
+    question: "What are all product metrics by garment_group for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W10"], "breakdown": "garment_group"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.garment_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one garment_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_garment_group_wk16
+    question: "What are all product metrics by garment_group for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W16"], "breakdown": "garment_group"}
+    covers: ["Q15"]
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.garment_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one garment_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_garment_group_m202004
+    question: "What are all product metrics by garment_group for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "month", "domain": "product", "periods": ["2020-04"], "breakdown": "garment_group"}
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.garment_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one garment_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_colour_group_ltd
+    question: "What are all product metrics by colour_group for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "ltd", "domain": "product", "breakdown": "colour_group"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.colour_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where true
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select 'LTD' as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one colour_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_colour_group_wk10
+    question: "What are all product metrics by colour_group for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W10"], "breakdown": "colour_group"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.colour_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one colour_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_colour_group_wk16
+    question: "What are all product metrics by colour_group for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W16"], "breakdown": "colour_group"}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.colour_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one colour_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_colour_group_m202004
+    question: "What are all product metrics by colour_group for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "month", "domain": "product", "periods": ["2020-04"], "breakdown": "colour_group"}
+    covers: ["Q15"]
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.colour_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one colour_group value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_department_ltd
+    question: "What are all product metrics by department for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "ltd", "domain": "product", "breakdown": "department"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.department_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where true
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select 'LTD' as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one department value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_department_wk10
+    question: "What are all product metrics by department for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W10"], "breakdown": "department"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.department_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one department value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_department_wk16
+    question: "What are all product metrics by department for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W16"], "breakdown": "department"}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.department_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one department value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_by_department_m202004
+    question: "What are all product metrics by department for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units", "top1pct_sales", "top1pct_articles", "top1pct_concentration", "avg_sales_per_article"], "period_type": "month", "domain": "product", "periods": ["2020-04"], "breakdown": "department"}
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.department_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, articles_sold, new_articles, sales, units, top1pct_sales, top1pct_articles, top1pct_sales / sales as top1pct_concentration, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every article has one department value so articles_sold, new_articles, sales and units add up across rows of this breakdown. top1pct_* are rank-based INSIDE each row (own top 1%) and are never summed. Each row recomputed from silver."
+  - id: gq_product_top1pct_tie_rule_ltd
+    question: "Which articles are the top 1% for LTD when sales tie (rank by sales desc, article_id asc, exact boundary)?"
+    tool: query_metrics
+    args: {"metrics": ["top1pct_articles", "top1pct_sales", "top1pct_concentration", "articles_sold"], "period_type": "ltd", "domain": "product"}
+    covers: ["Q13"]
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select '(All)' as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where true
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select 'LTD' as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, top1pct_articles, top1pct_sales, top1pct_sales / sales as top1pct_concentration, articles_sold
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "BR12 tie rule on the LTD total row: the boundary is exact (row_number with article_id as tie-break), ties are not all included."
+  - id: gq_product_top1pct_count_is_ceil_of_share
+    question: "Is top1pct_articles for 2020-W16 equal to max(1, ceil(top_articles_share x articles_sold))?"
+    tool: query_metrics
+    args: {"metrics": ["top1pct_articles", "articles_sold"], "period_type": "week", "domain": "product", "periods": ["2020-W16"]}
+    expect:
+      sql_equals:
+        data[0].metrics.top1pct_articles: select cast(greatest(1, ceil({top_articles_share} * count(distinct article_id))) as bigint) from silver.transactions where date_trunc('week', t_dat) = date '2020-04-13'
+    targets: [sample, full]
+    notes: "BR12 count rule computed from distinct articles in silver."
+  - id: gq_product_top1pct_tie_rule_exact_boundary_wk10_product_type
+    question: "Do top-1% sales by product_type (2020-W10) follow the exact boundary rule (ties by article_id asc) rather than 'include all ties'?"
+    tool: query_metrics
+    args: {"metrics": ["top1pct_sales", "top1pct_articles"], "period_type": "week", "domain": "product", "periods": ["2020-W10"], "breakdown": "product_type"}
+    covers: ["Q13"]
+    expect:
+      table:
+      - path: data
+        key:
+          value: value
+        columns:
+          top1pct_sales:
+            path: metrics.top1pct_sales
+            abs: 5.1e-05
+          top1pct_articles: metrics.top1pct_articles
+        sql: |-
+          with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+          first_sale as (
+            select article_id, min(t_dat) as first_date from silver.transactions group by 1
+          ),
+          per_article as (
+            select coalesce(a.product_type_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+            from silver.transactions t
+            left join silver.articles a on a.article_id = t.article_id
+            where date_trunc('week', t.t_dat) = date '2020-03-02'
+            group by 1, 2
+          ),
+          ranked as (
+            select dv, article_id, s, u,
+              row_number() over (partition by dv order by s desc, article_id asc) as rn,
+              count(*) over (partition by dv) as n
+            from per_article
+          ),
+          rows_ as (
+            select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+              count(*) as articles_sold,
+              count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                                 and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+              sum(r.s) as sales,
+              sum(r.u) as units,
+              sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+              max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+            from ranked r
+            join first_sale f on f.article_id = r.article_id
+            cross join params p
+            group by 1, 2
+          )
+          select period, value, top1pct_sales, top1pct_articles
+          from rows_
+      sum_vs:
+      - sum:
+        - data[value=Baby hat].metrics.top1pct_sales
+        op: ne
+        abs: 0.001
+        sql: |-
+          select top1pct_sales from (with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+          first_sale as (
+            select article_id, min(t_dat) as first_date from silver.transactions group by 1
+          ),
+          per_article as (
+            select coalesce(a.product_type_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+            from silver.transactions t
+            left join silver.articles a on a.article_id = t.article_id
+            where date_trunc('week', t.t_dat) = date '2020-03-02'
+            group by 1, 2
+          ),
+          ranked as (
+            select dv, article_id, s, u,
+              rank() over (partition by dv order by s desc) as rn,
+              count(*) over (partition by dv) as n
+            from per_article
+          ),
+          rows_ as (
+            select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+              count(*) as articles_sold,
+              count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                                 and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+              sum(r.s) as sales,
+              sum(r.u) as units,
+              sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+              max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+            from ranked r
+            join first_sale f on f.article_id = r.article_id
+            cross join params p
+            group by 1, 2
+          )
+          select period, value, top1pct_sales
+          from rows_) where value = 'Baby hat'
+    targets: [sample, full]
+    notes: "BR12 tie rule: when two articles tie on sales at the 1% boundary only the one with the smaller article_id is counted. The 'rank()' variant (all ties) gives a different top1pct_sales for the row 'Baby hat' on this data, so a tie-rule slip fails this question."
+  - id: gq_product_top1pct_sales_by_department_ltd
+    question: "Top-1% sales by department (LTD, the grid with the most rows)?"
+    tool: query_metrics
+    args: {"metrics": ["top1pct_sales", "top1pct_articles"], "period_type": "ltd", "domain": "product", "breakdown": "department"}
+    expect:
+      table:
+      - path: data
+        key:
+          value: value
+        columns:
+          top1pct_sales:
+            path: metrics.top1pct_sales
+            abs: 5.1e-05
+          top1pct_articles: metrics.top1pct_articles
+        sql: |-
+          with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+          first_sale as (
+            select article_id, min(t_dat) as first_date from silver.transactions group by 1
+          ),
+          per_article as (
+            select coalesce(a.department_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+            from silver.transactions t
+            left join silver.articles a on a.article_id = t.article_id
+            where true
+            group by 1, 2
+          ),
+          ranked as (
+            select dv, article_id, s, u,
+              row_number() over (partition by dv order by s desc, article_id asc) as rn,
+              count(*) over (partition by dv) as n
+            from per_article
+          ),
+          rows_ as (
+            select 'LTD' as period, r.dv as value,
+              count(*) as articles_sold,
+              count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                                 and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+              sum(r.s) as sales,
+              sum(r.u) as units,
+              sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+              max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+            from ranked r
+            join first_sale f on f.article_id = r.article_id
+            cross join params p
+            group by 1, 2
+          )
+          select period, value, top1pct_sales, top1pct_articles
+          from rows_
+    targets: [sample, full]
+    notes: "BR12 per department row: own rank, exact boundary."
+  - id: gq_product_daily_total_march
+    question: "Sales and units per day, 2020-03-02..2020-03-15?"
+    tool: query_daily
+    args: {"metrics": ["sales", "units"], "start_date": "2020-03-02", "end_date": "2020-03-15", "grain": "day", "domain": "product"}
+    check_sql: |
+      select t.t_dat as period_start, sum(t.price) as sales, count(*) as units
+      from silver.transactions t
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-02' and date '2020-03-15'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Daily trend from silver. Price index."
+  - id: gq_product_week_trend_closure
+    question: "Sales and units per ISO week, 2020-03-02..2020-05-17?"
+    tool: query_daily
+    args: {"metrics": ["sales", "units"], "start_date": "2020-03-02", "end_date": "2020-05-17", "grain": "week", "domain": "product"}
+    check_sql: |
+      select cast(date_trunc('week', t.t_dat) as date) as period_start, sum(t.price) as sales, count(*) as units
+      from silver.transactions t
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-02' and date '2020-05-17'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Weekly ISO buckets across the closure window."
+  - id: gq_product_month_trend
+    question: "Sales and units per month, 2020-01-01..2020-06-30?"
+    tool: query_daily
+    args: {"metrics": ["sales", "units"], "start_date": "2020-01-01", "end_date": "2020-06-30", "grain": "month", "domain": "product"}
+    check_sql: |
+      select cast(date_trunc('month', t.t_dat) as date) as period_start, sum(t.price) as sales, count(*) as units
+      from silver.transactions t
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-01-01' and date '2020-06-30'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Month buckets."
+  - id: gq_product_week_trend_by_index_group
+    question: "Sales and units per ISO week by index_group, 2020-03-02..2020-04-12?"
+    tool: query_daily
+    args: {"metrics": ["sales", "units"], "start_date": "2020-03-02", "end_date": "2020-04-12", "grain": "week", "group_by": ["index_group"], "domain": "product"}
+    covers: ["Q01"]
+    check_sql: |
+      select cast(date_trunc('week', t.t_dat) as date) as period_start, coalesce(a.index_group_name, '(unknown)') as index_group, sum(t.price) as sales, count(*) as units
+      from silver.transactions t
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-02' and date '2020-04-12'
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Daily-mart combination by index_group (the two daily product dimensions)."
+  - id: gq_product_week_trend_by_product_type
+    question: "Sales and units per ISO week by product_type, 2020-03-02..2020-04-12?"
+    tool: query_daily
+    args: {"metrics": ["sales", "units"], "start_date": "2020-03-02", "end_date": "2020-04-12", "grain": "week", "group_by": ["product_type"], "domain": "product"}
+    check_sql: |
+      select cast(date_trunc('week', t.t_dat) as date) as period_start, coalesce(a.product_type_name, '(unknown)') as product_type, sum(t.price) as sales, count(*) as units
+      from silver.transactions t
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-02' and date '2020-04-12'
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Daily-mart combination by product_type (the two daily product dimensions)."
+  - id: gq_product_week_trend_by_both_daily_dims
+    question: "Sales per ISO week by index_group and product_type together, 2020-03-30..2020-04-12?"
+    tool: query_daily
+    args: {"metrics": ["sales"], "start_date": "2020-03-30", "end_date": "2020-04-12", "grain": "week", "group_by": ["index_group", "product_type"], "domain": "product"}
+    check_sql: |
+      select cast(date_trunc('week', t.t_dat) as date) as period_start, coalesce(a.index_group_name, '(unknown)') as index_group,
+        coalesce(a.product_type_name, '(unknown)') as product_type, sum(t.price) as sales
+      from silver.transactions t left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-30' and date '2020-04-12'
+      group by 1, 2, 3
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Two dimensions are allowed from the daily mart for additive metrics."
+  - id: gq_product_articles_sold_non_additive_weeks
+    question: "Is the sum of weekly articles_sold (W10..W13) larger than the distinct articles sold in those weeks?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold"], "period_type": "week", "periods": ["2020-W10", "2020-W11", "2020-W12", "2020-W13"], "domain": "product"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[*].metrics.articles_sold
+        op: gt
+        sql: select count(distinct article_id) from silver.transactions where t_dat between date '2020-03-02' and date '2020-03-29'
+    targets: [sample, full]
+    notes: "Distinct counts never add up across periods."
+  - id: gq_product_articles_sold_adds_across_one_dimension
+    question: "Does articles_sold by index_group add up to the (All) row for 2020-W16?"
+    tool: query_metrics
+    args: {"metrics": ["articles_sold", "new_articles", "sales", "units"], "period_type": "week", "domain": "product", "periods": ["2020-W16"], "breakdown": "index_group"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[*].metrics.articles_sold
+        op: eq
+        abs: 0
+        sql: select count(distinct article_id) from silver.transactions where date_trunc('week', t_dat) = date '2020-04-13'
+      - sum:
+        - data[*].metrics.units
+        op: eq
+        abs: 0
+        sql: select count(*) from silver.transactions where date_trunc('week', t_dat) = date '2020-04-13'
+    targets: [sample, full]
+    notes: "One value per article per dimension: rows of ONE dimension add up to the '(All)' row; top1pct_* do not (own rank per row)."
+  - id: gq_product_top1pct_not_additive_across_dimension
+    question: "Is the sum of top-1% articles across index_group rows larger than the (All) top-1% count (LTD)?"
+    tool: query_metrics
+    args: {"metrics": ["top1pct_articles"], "period_type": "ltd", "domain": "product", "breakdown": "index_group"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[*].metrics.top1pct_articles
+        op: gt
+        sql: select cast(greatest(1, ceil({top_articles_share} * count(distinct article_id))) as bigint) from silver.transactions
+    targets: [sample, full]
+    notes: "Each row has its own top 1% (at least 1 article per row), so the rows do not add up to the (All) value."
+  - id: gq_product_new_articles_additive_weeks
+    question: "Do weekly new articles (W10..W13) add up to the reportable new articles first sold in 2020-03-02..03-29?"
+    tool: query_metrics
+    args: {"metrics": ["new_articles"], "period_type": "week", "periods": ["2020-W10", "2020-W11", "2020-W12", "2020-W13"], "domain": "product"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[*].metrics.new_articles
+        op: eq
+        abs: 0
+        sql: select count(*) from (select article_id, min(t_dat) d from silver.transactions group by 1) where d between date '2020-03-02' and date '2020-03-29' and d >= date '{data_start_date}' + 7 * {launch_warmup_weeks}
+    targets: [sample, full]
+    notes: "BR08: an article is new once; articles first sold inside the first launch_warmup_weeks weeks of the data are launch-censored and not counted."
+  - id: gq_product_br08_launch_censoring_ltd
+    question: "Are articles first sold in the first launch_warmup_weeks weeks of the data excluded from new_articles (LTD)?"
+    tool: query_metrics
+    args: {"metrics": ["new_articles", "articles_sold"], "period_type": "ltd", "domain": "product"}
+    expect:
+      sql_equals:
+        data[0].metrics.new_articles: select count(*) from (select article_id, min(t_dat) d from silver.transactions group by 1) where d >= date '{data_start_date}' + 7 * {launch_warmup_weeks}
+      sum_vs:
+      - sum:
+        - data[0].metrics.new_articles
+        op: ne
+        abs: 0
+        sql: select count(*) from (select article_id, min(t_dat) d from silver.transactions group by 1) where d >= date '{data_start_date}' + 7 * ({launch_warmup_weeks} - 1)
+    targets: [sample, full]
+    notes: "BR08 boundary: the first sale must be on or after data_start + 8 weeks; a 7-week variant gives another count on this data."
+  - id: gq_product_avg_sales_per_article_is_ratio
+    question: "Is avg_sales_per_article = sales / articles_sold on the same row (2020-W10 by index_group)?"
+    tool: query_metrics
+    args: {"metrics": ["sales", "articles_sold", "avg_sales_per_article"], "period_type": "week", "domain": "product", "periods": ["2020-W10"], "breakdown": "index_group"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.index_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, sales, articles_sold, sales / nullif(articles_sold, 0) as avg_sales_per_article
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Ratios are recomputed from the row's own parts; never averaged across rows."
+  - id: gq_product_concentration_by_index_group_ltd
+    question: "What share of sales comes from the top 1% of articles in each index group (LTD)?"
+    tool: query_metrics
+    args: {"metrics": ["top1pct_concentration", "top1pct_sales", "sales"], "period_type": "ltd", "domain": "product", "breakdown": "index_group"}
+    covers: ["Q13"]
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      first_sale as (
+        select article_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      per_article as (
+        select coalesce(a.index_group_name, '(unknown)') as dv, t.article_id, sum(t.price) as s, count(*) as u
+        from silver.transactions t
+        left join silver.articles a on a.article_id = t.article_id
+        where true
+        group by 1, 2
+      ),
+      ranked as (
+        select dv, article_id, s, u,
+          row_number() over (partition by dv order by s desc, article_id asc) as rn,
+          count(*) over (partition by dv) as n
+        from per_article
+      ),
+      rows_ as (
+        select 'LTD' as period, r.dv as value,
+          count(*) as articles_sold,
+          count(*) filter (where f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{data_start_date}' + 7 * {launch_warmup_weeks}) as new_articles,
+          sum(r.s) as sales,
+          sum(r.u) as units,
+          sum(r.s) filter (where r.rn <= greatest(1, ceil({top_articles_share} * r.n))) as top1pct_sales,
+          max(cast(greatest(1, ceil({top_articles_share} * r.n)) as bigint)) as top1pct_articles
+        from ranked r
+        join first_sale f on f.article_id = r.article_id
+        cross join params p
+        group by 1, 2
+      )
+      select period, value, top1pct_sales / sales as top1pct_concentration, top1pct_sales, sales
+      from rows_
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row has its own top 1%; rows are not comparable like additive parts and must not be averaged."
+  - id: gq_product_refuses_daily_for_articles_sold
+    question: "Daily articles_sold (non-additive, period mart only)?"
+    tool: query_daily
+    args: {"metrics": ["articles_sold"], "start_date": "2020-03-02", "end_date": "2020-03-08", "grain": "day", "domain": "product"}
+    expect:
+      raises: articles_sold
+    targets: [sample, full]
+    notes: "Distinct counts cannot be built from daily rows."
+  - id: gq_product_refuses_two_dimensions_in_period_mart
+    question: "Sales by index_group AND colour_group in the period mart (two dimensions)?"
+    tool: query_metrics
+    args: {"metrics": ["sales"], "period_type": "week", "periods": ["2020-W10"], "breakdown": ["index_group", "colour_group"], "domain": "product"}
+    expect:
+      raises: ONE dimension at a time
+    targets: [sample, full]
+    notes: "Combinations are stored only in the daily mart for index_group and product_type."
+  - id: gq_product_business_rule_br12_and_br08_values
+    question: "What are the top-1% share (BR12) and launch warm-up (BR08) values?"
+    tool: get_business_rules
+    args: {"topic": "article"}
+    covers: ["Q13", "Q14"]
+    expect:
+      sql_equals:
+        rules[id=BR12].value.share: select {top_articles_share}
+        rules[id=BR08].value.warmup_weeks: select {launch_warmup_weeks}
+    targets: [sample, full]
+    notes: "Rule values equal the dbt vars used by the marts and by check_sql."
+  - id: gq_product_explain_top1pct_concentration
+    question: "How is the top-1% concentration defined?"
+    tool: explain_metric
+    args: {"metric": "top1pct_concentration", "domain": "product"}
+    covers: ["Q13"]
+    expect:
+      equals:
+        metric: top1pct_concentration
+        components:
+        - top1pct_sales
+        - sales
+        percent: true
+        additivity: ratio
+      any:
+      - path: rules
+        match:
+          id: BR12
+    targets: [sample, full]
+    notes: "Ratio of two base columns (rank-based numerator)."

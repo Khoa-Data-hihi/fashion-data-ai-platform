@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "fdp": {
+      "command": "uv",
+      "args": ["run", "python", "-m", "fdp_mcp.server"],
+      "env": {"FDP_TARGET": "sample"}
+    }
+  }
+}

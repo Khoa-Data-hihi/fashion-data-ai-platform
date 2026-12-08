@@ -1,0 +1,14 @@
+# Question: Why did the number of new customers (reportable first purchases, BR03) change between two periods?
+# Data limits: no web, campaign or session data, so acquisition drivers (marketing, traffic) cannot be tested.
+# Only periods from 2019-03-01 have reportable new customers (BR03 warm-up; earlier firsts are new_customers_unreported).
+# Channel-dependent segments (preferred_channel) assume 1=Store, 2=Online (BR05) pending confirmation; preferred_channel
+# (BR11) looks at the whole history. new_customers adds up across the values of one dimension. Descriptive only.
+id: why_new_customers_changed
+question: "Why did the number of new customers change between two periods?"
+root_metric: new_customers
+decompose: []
+branches:
+  - {by: age_band,            question: "Which age band gained or lost new customers?"}
+  - {by: club_member_status,  question: "Were the new customers club members or non-members?"}
+  - {by: preferred_channel,   question: "Did new customers lean to store, online or both?"}
+stop_when: "a branch explains at least 80% of the change, or depth reaches 3"

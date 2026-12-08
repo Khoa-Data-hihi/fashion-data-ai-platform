@@ -1,0 +1,99 @@
+skill: analysis-assortment-review
+report: docs/reports/2026-12-07-assortment-review-2020-08.md
+inputs: period_type=month, p1=2020-07, p2=2020-08, dimension=index_group
+data_through: '2020-09-22'
+required_sections:
+- Summary
+- Evidence index
+- Drivers
+- Caveats
+- Next questions
+required_text:
+- synthetic
+notes: 'EXACT on the committed synthetic sample: the expected numbers are copied from the skill''s `## Golden run` table (not from the report) and compared with fresh
+  tool output; the precheck re-executes every evidence entry of the report. They validate tooling, not H&M facts.'
+key_numbers:
+- id: N1
+  label: Concentration 2020-08
+  tool: query_metrics
+  args:
+    metrics:
+    - sales
+    - articles_sold
+    - new_articles
+    - top1pct_concentration
+    - avg_sales_per_article
+    period_type: month
+    periods:
+    - 2020-07
+    - 2020-08
+    domain: product
+  path: data[period=2020-08].metrics.top1pct_concentration
+  expected: 0.12565629
+  abs_tolerance: 6.0e-09
+  evidence_id: E2
+- id: N2
+  label: Move in points
+  tool: analyze_rca
+  args:
+    metric: top1pct_concentration
+    period_type: month
+    p1: 2020-07
+    p2: 2020-08
+    domain: product
+  path: total_change.change_points
+  expected: -0.7
+  abs_tolerance: 0.050000001
+  evidence_id: E3
+- id: N3
+  label: Articles sold 2020-08
+  tool: query_metrics
+  args:
+    metrics:
+    - sales
+    - articles_sold
+    - new_articles
+    - top1pct_concentration
+    - avg_sales_per_article
+    period_type: month
+    periods:
+    - 2020-07
+    - 2020-08
+    domain: product
+  path: data[period=2020-08].metrics.articles_sold
+  expected: 1534
+  abs_tolerance: 0
+  evidence_id: E7
+- id: N4
+  label: New articles 2020-08
+  tool: query_metrics
+  args:
+    metrics:
+    - sales
+    - articles_sold
+    - new_articles
+    - top1pct_concentration
+    - avg_sales_per_article
+    period_type: month
+    periods:
+    - 2020-07
+    - 2020-08
+    domain: product
+  path: data[period=2020-08].metrics.new_articles
+  expected: 9
+  abs_tolerance: 0
+  evidence_id: E9
+- id: N5
+  label: Ladieswear concentration 2020-08
+  tool: get_breakdown
+  args:
+    metric: top1pct_concentration
+    period_type: month
+    period: 2020-08
+    dims:
+    - index_group
+    domain: product
+  path: data[values.index_group=Ladieswear].value
+  expected: 0.16050641
+  abs_tolerance: 6.0e-09
+  evidence_id: E13

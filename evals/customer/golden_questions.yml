@@ -1,0 +1,2109 @@
+# Golden questions for domain `customer` (format: evals/README.md).
+# check_sql reads the SILVER tables only (silver.transactions, silver.customers), never the
+# marts or facts, and is written independently of the dbt mart SQL: ISO weeks come from date_trunc('week', t_dat);
+# rule values are placeholders ({active_window_days}, {lapsed_window_days}, {min_visits_for_repeat}, {new_customer_start_date},
+# {preferred_channel_both_min}, {preferred_channel_both_max}, {data_start_date}, {as_of_date}) filled by the runner from
+# the `vars:` of warehouse/dbt/dbt_project.yml. Expected values are computed at test time; nothing is stored here.
+# Generated once from a template and then maintained by hand; ids are stable (gq_<metric|family>_<scenario>).
+# Closure window = ISO weeks 2020-W12..W20 (2020-03-16..2020-06-01). Windows: BR02 (period_end - N, period_end].
+questions:
+  - id: gq_customer_all_ltd_total
+    question: "What are all customer metrics for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "ltd", "domain": "customer"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where true
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select 'LTD' as period, '(All)' as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver (BR02 90d and BR09 180d rolling windows end at the period end; BR10 repeat = visits >= min_visits_for_repeat; BR03 new/unreported split on new_customer_start_date). Independent of the marts."
+  - id: gq_customer_all_wk10_total
+    question: "What are all customer metrics for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W10"]}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, '(All)' as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver (BR02 90d and BR09 180d rolling windows end at the period end; BR10 repeat = visits >= min_visits_for_repeat; BR03 new/unreported split on new_customer_start_date). Independent of the marts."
+  - id: gq_customer_all_wk16_total
+    question: "What are all customer metrics for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"]}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, '(All)' as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver (BR02 90d and BR09 180d rolling windows end at the period end; BR10 repeat = visits >= min_visits_for_repeat; BR03 new/unreported split on new_customer_start_date). Independent of the marts."
+  - id: gq_customer_all_m202004_total
+    question: "What are all customer metrics for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "month", "domain": "customer", "periods": ["2020-04"]}
+    covers: ["Q09", "Q10", "Q12", "Q20"]
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, '(All)' as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver (BR02 90d and BR09 180d rolling windows end at the period end; BR10 repeat = visits >= min_visits_for_repeat; BR03 new/unreported split on new_customer_start_date). Independent of the marts."
+  - id: gq_customer_by_age_band_ltd
+    question: "What are all customer metrics by age_band for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "ltd", "domain": "customer", "breakdown": "age_band"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where true
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select 'LTD' as period, c.age_band as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one age_band value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_age_band_wk10
+    question: "What are all customer metrics by age_band for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W10"], "breakdown": "age_band"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, c.age_band as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one age_band value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_age_band_wk16
+    question: "What are all customer metrics by age_band for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"], "breakdown": "age_band"}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, c.age_band as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one age_band value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_age_band_m202004
+    question: "What are all customer metrics by age_band for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "month", "domain": "customer", "periods": ["2020-04"], "breakdown": "age_band"}
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, c.age_band as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one age_band value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_club_member_status_ltd
+    question: "What are all customer metrics by club_member_status for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "ltd", "domain": "customer", "breakdown": "club_member_status"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where true
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select 'LTD' as period, c.club_member_status as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one club_member_status value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_club_member_status_wk10
+    question: "What are all customer metrics by club_member_status for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W10"], "breakdown": "club_member_status"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, c.club_member_status as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one club_member_status value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_club_member_status_wk16
+    question: "What are all customer metrics by club_member_status for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"], "breakdown": "club_member_status"}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, c.club_member_status as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one club_member_status value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_club_member_status_m202004
+    question: "What are all customer metrics by club_member_status for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "month", "domain": "customer", "periods": ["2020-04"], "breakdown": "club_member_status"}
+    covers: ["Q10", "Q12"]
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, c.club_member_status as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one club_member_status value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_fashion_news_frequency_ltd
+    question: "What are all customer metrics by fashion_news_frequency for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "ltd", "domain": "customer", "breakdown": "fashion_news_frequency"}
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where true
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select 'LTD' as period, c.fashion_news_frequency as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one fashion_news_frequency value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_fashion_news_frequency_wk10
+    question: "What are all customer metrics by fashion_news_frequency for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W10"], "breakdown": "fashion_news_frequency"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, c.fashion_news_frequency as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one fashion_news_frequency value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_fashion_news_frequency_wk16
+    question: "What are all customer metrics by fashion_news_frequency for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"], "breakdown": "fashion_news_frequency"}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, c.fashion_news_frequency as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one fashion_news_frequency value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_fashion_news_frequency_m202004
+    question: "What are all customer metrics by fashion_news_frequency for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "month", "domain": "customer", "periods": ["2020-04"], "breakdown": "fashion_news_frequency"}
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, c.fashion_news_frequency as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one fashion_news_frequency value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver."
+  - id: gq_customer_by_preferred_channel_ltd
+    question: "What are all customer metrics by preferred_channel for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "ltd", "domain": "customer", "breakdown": "preferred_channel"}
+    covers: ["Q10", "Q12"]
+    check_sql: |
+      with params as (select date '{data_start_date}' as ps, date '{as_of_date}' as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where true
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select 'LTD' as period, c.preferred_channel as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one preferred_channel value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver. preferred_channel follows BR11 (store-visit share > both_max store, < both_min online, else both), looking ahead over the whole history."
+  - id: gq_customer_by_preferred_channel_wk10
+    question: "What are all customer metrics by preferred_channel for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W10"], "breakdown": "preferred_channel"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, c.preferred_channel as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one preferred_channel value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver. preferred_channel follows BR11 (store-visit share > both_max store, < both_min online, else both), looking ahead over the whole history."
+  - id: gq_customer_by_preferred_channel_wk16
+    question: "What are all customer metrics by preferred_channel for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"], "breakdown": "preferred_channel"}
+    check_sql: |
+      with params as (select date '2020-04-13' as ps, cast(date '2020-04-13' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-04-13'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-13', '%G-W%V') as period, c.preferred_channel as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one preferred_channel value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver. preferred_channel follows BR11 (store-visit share > both_max store, < both_min online, else both), looking ahead over the whole history."
+  - id: gq_customer_by_preferred_channel_m202004
+    question: "What are all customer metrics by preferred_channel for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "repeat_customers", "active_customers_90d", "lapsed_customers", "omnichannel_customers", "store_only_customers", "online_only_customers", "repeat_rate", "new_share", "returning_share", "omnichannel_share"], "period_type": "month", "domain": "customer", "periods": ["2020-04"], "breakdown": "preferred_channel"}
+    check_sql: |
+      with params as (select date '2020-04-01' as ps, cast(last_day(date '2020-04-01') as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('month', t.t_dat) = date '2020-04-01'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-04-01', '%Y-%m') as period, c.preferred_channel as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, repeat_customers, active_customers_90d, lapsed_customers, omnichannel_customers, store_only_customers, online_only_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share, omnichannel_customers * 1.0 / nullif(active_customers, 0) as omnichannel_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "One dimension at a time; every customer has one preferred_channel value, so counts add up across the rows of this breakdown but never across periods. Each row recomputed from silver. preferred_channel follows BR11 (store-visit share > both_max store, < both_min online, else both), looking ahead over the whole history."
+  - id: gq_new_customers_br03_m201902
+    question: "New, unreported and returning customers in month 2019-02 (inside the warm-up: nothing is reported as new)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "new_share", "returning_share"], "period_type": "month", "periods": ["2019-02"], "domain": "customer"}
+    covers: ["Q09"]
+    check_sql: |
+      with params as (select date '2019-02-01' as ps, cast(last_day(date '2019-02-01') as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('month', t.t_dat) = date '2019-02-01'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2019-02-01', '%Y-%m') as period, '(All)' as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share
+      from counts
+    expect:
+      equals:
+        data[0].metrics.new_customers: 0
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "BR03: first purchases before new_customer_start_date are unreported (warm-up), not new; new + unreported + returning = active."
+  - id: gq_new_customers_br03_m201903
+    question: "New, unreported and returning customers in month 2019-03 (first reportable month)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers", "new_share", "returning_share"], "period_type": "month", "periods": ["2019-03"], "domain": "customer"}
+    covers: ["Q09"]
+    check_sql: |
+      with params as (select date '2019-03-01' as ps, cast(last_day(date '2019-03-01') as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('month', t.t_dat) = date '2019-03-01'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2019-03-01', '%Y-%m') as period, '(All)' as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, active_customers, new_customers, new_customers_unreported, returning_customers, new_customers * 1.0 / nullif(active_customers, 0) as new_share, returning_customers * 1.0 / nullif(active_customers, 0) as returning_share
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "BR03: first purchases before new_customer_start_date are unreported (warm-up), not new; new + unreported + returning = active."
+  - id: gq_customer_new_unreported_returning_identity_ltd
+    question: "Do new + unreported + returning customers add up to active customers for LTD, whole data (2018-09-20 to as_of_date)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers"], "period_type": "ltd", "domain": "customer"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[0].metrics.new_customers
+        - data[0].metrics.new_customers_unreported
+        - data[0].metrics.returning_customers
+        vs:
+        - data[0].metrics.active_customers
+        op: eq
+        abs: 0
+    targets: [sample, full]
+    notes: "Identity from the semantic notes, compared as sums of tool values; each cell is proven against silver in the gq_customer_all_* questions."
+  - id: gq_customer_new_unreported_returning_identity_wk16
+    question: "Do new + unreported + returning customers add up to active customers for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"]}
+    expect:
+      sum_vs:
+      - sum:
+        - data[0].metrics.new_customers
+        - data[0].metrics.new_customers_unreported
+        - data[0].metrics.returning_customers
+        vs:
+        - data[0].metrics.active_customers
+        op: eq
+        abs: 0
+    targets: [sample, full]
+    notes: "Identity from the semantic notes, compared as sums of tool values; each cell is proven against silver in the gq_customer_all_* questions."
+  - id: gq_customer_new_unreported_returning_identity_m202004
+    question: "Do new + unreported + returning customers add up to active customers for month 2020-04?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "new_customers", "new_customers_unreported", "returning_customers"], "period_type": "month", "domain": "customer", "periods": ["2020-04"]}
+    expect:
+      sum_vs:
+      - sum:
+        - data[0].metrics.new_customers
+        - data[0].metrics.new_customers_unreported
+        - data[0].metrics.returning_customers
+        vs:
+        - data[0].metrics.active_customers
+        op: eq
+        abs: 0
+    targets: [sample, full]
+    notes: "Identity from the semantic notes, compared as sums of tool values; each cell is proven against silver in the gq_customer_all_* questions."
+  - id: gq_customer_channel_identity_wk16
+    question: "Do omnichannel + store-only + online-only customers add up to active customers (2020-W16)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "omnichannel_customers", "store_only_customers", "online_only_customers"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"]}
+    expect:
+      sum_vs:
+      - sum:
+        - data[0].metrics.omnichannel_customers
+        - data[0].metrics.store_only_customers
+        - data[0].metrics.online_only_customers
+        vs:
+        - data[0].metrics.active_customers
+        op: eq
+        abs: 0
+    targets: [sample, full]
+    notes: "Channel-mix identity (BR05 mapping assumed)."
+  - id: gq_customer_active_non_additive_weeks_vs_distinct
+    question: "Is the sum of weekly active customers (W10..W13) larger than the distinct customers active in those four weeks?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "week", "periods": ["2020-W10", "2020-W11", "2020-W12", "2020-W13"], "domain": "customer"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[*].metrics.active_customers
+        op: gt
+        sql: select count(distinct customer_id) from silver.transactions where t_dat between date '2020-03-02' and date '2020-03-29'
+    targets: [sample, full]
+    notes: "Non-additivity across periods: a customer is active in many weeks; never sum weeks to get a month or LTD."
+  - id: gq_customer_active_90d_non_additive_weeks_vs_window
+    question: "Is the sum of weekly rolling-90-day active customers larger than the rolling-90-day count at the last week end (2020-03-29)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers_90d"], "period_type": "week", "periods": ["2020-W10", "2020-W11", "2020-W12", "2020-W13"], "domain": "customer"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[*].metrics.active_customers_90d
+        op: gt
+        sql: select count(distinct customer_id) from silver.transactions where t_dat > date '2020-03-29' - {active_window_days} and t_dat <= date '2020-03-29'
+    targets: [sample, full]
+    notes: "active_customers_90d is a point-in-time stock; windows overlap, so the weekly values must not be summed."
+  - id: gq_customer_new_additive_weeks_equals_period
+    question: "Do weekly new customers (W10..W13) add up to the new customers first seen in 2020-03-02..03-29?"
+    tool: query_metrics
+    args: {"metrics": ["new_customers"], "period_type": "week", "periods": ["2020-W10", "2020-W11", "2020-W12", "2020-W13"], "domain": "customer"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[*].metrics.new_customers
+        op: eq
+        abs: 0
+        sql: select count(*) from (select customer_id, min(t_dat) d from silver.transactions group by 1) where d between date '2020-03-02' and date '2020-03-29' and d >= date '{new_customer_start_date}'
+    targets: [sample, full]
+    notes: "new_customers is additive: a customer is new once."
+  - id: gq_customer_active_adds_across_one_dimension
+    question: "Do active customers by age_band add up to the (All) row for 2020-W16?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "active_customers_90d", "lapsed_customers"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"], "breakdown": "age_band"}
+    expect:
+      sum_vs:
+      - sum:
+        - data[*].metrics.active_customers
+        op: eq
+        abs: 0
+        sql: select count(distinct customer_id) from silver.transactions where date_trunc('week', t_dat) = date '2020-04-13'
+      - sum:
+        - data[*].metrics.active_customers_90d
+        op: eq
+        abs: 0
+        sql: select count(distinct customer_id) from silver.transactions where t_dat > date '2020-04-19' - {active_window_days} and t_dat <= date '2020-04-19'
+    targets: [sample, full]
+    notes: "One value per customer per dimension: rows of ONE dimension add up to the '(All)' row (active_customers and active_customers_90d), unlike weeks."
+  - id: gq_customer_br02_window_is_open_closed
+    question: "Is the 90-day window (period_end - 90, period_end] (exclusive start, inclusive end) for 2020-W16?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers_90d"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"]}
+    expect:
+      sql_equals:
+        data[0].metrics.active_customers_90d: select count(distinct customer_id) from silver.transactions where t_dat > date '2020-04-19' - {active_window_days} and t_dat <= date '2020-04-19'
+      sum_vs:
+      - sum:
+        - data[0].metrics.active_customers_90d
+        op: ne
+        abs: 0
+        sql: select count(distinct customer_id) from silver.transactions where t_dat >= date '2020-04-19' - {active_window_days} and t_dat <= date '2020-04-19'
+    targets: [sample, full]
+    notes: "BR02 window semantics: a purchase exactly 90 days before the period end is OUT; the inclusive variant gives another number on this data."
+  - id: gq_customer_br02_window_ignores_period_length
+    question: "Is active_customers_90d for LTD the 90 days ending at as_of_date (not the whole history)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers_90d"], "period_type": "ltd", "domain": "customer"}
+    expect:
+      sql_equals:
+        data[0].metrics.active_customers_90d: select count(distinct customer_id) from silver.transactions where t_dat > date '{as_of_date}' - {active_window_days} and t_dat <= date '{as_of_date}'
+      sum_vs:
+      - sum:
+        - data[0].metrics.active_customers_90d
+        op: ne
+        abs: 0
+        sql: select count(distinct customer_id) from silver.transactions
+    targets: [sample, full]
+    notes: "BR02: the rolling window is independent of the period length; LTD is not 'ever active'."
+  - id: gq_customer_br09_lapsed_window_boundary
+    question: "Is lapsed_customers for 2020-W16 computed with (period_end - 180, period_end] and first purchase <= period_end?"
+    tool: query_metrics
+    args: {"metrics": ["lapsed_customers"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"]}
+    expect:
+      sql_equals:
+        data[0].metrics.lapsed_customers: select count(*) from (select customer_id, min(t_dat) f from silver.transactions group by 1) a where f <= date '2020-04-19' and not exists (select 1 from silver.transactions t where t.customer_id = a.customer_id and t.t_dat > date '2020-04-19' - {lapsed_window_days} and t.t_dat <= date '2020-04-19')
+      sum_vs:
+      - sum:
+        - data[0].metrics.lapsed_customers
+        op: ne
+        abs: 0
+        sql: select count(*) from (select customer_id, min(t_dat) f from silver.transactions group by 1) a where f <= date '2020-04-19' and not exists (select 1 from silver.transactions t where t.customer_id = a.customer_id and t.t_dat >= date '2020-04-19' - {lapsed_window_days} and t.t_dat <= date '2020-04-19')
+    targets: [sample, full]
+    notes: "BR09 window semantics: a purchase exactly 180 days before the period end does NOT keep the customer active; the inclusive variant differs on this data."
+  - id: gq_customer_br09_lapsed_ignores_future_purchases
+    question: "Does lapsed_customers for 2020-W10 ignore purchases after the period end?"
+    tool: query_metrics
+    args: {"metrics": ["lapsed_customers"], "period_type": "week", "domain": "customer", "periods": ["2020-W10"]}
+    expect:
+      sql_equals:
+        data[0].metrics.lapsed_customers: select count(*) from (select customer_id, min(t_dat) f from silver.transactions group by 1) a where f <= date '2020-03-08' and not exists (select 1 from silver.transactions t where t.customer_id = a.customer_id and t.t_dat > date '2020-03-08' - {lapsed_window_days} and t.t_dat <= date '2020-03-08')
+      sum_vs:
+      - sum:
+        - data[0].metrics.lapsed_customers
+        op: ne
+        abs: 0
+        sql: select count(*) from (select customer_id, min(t_dat) f from silver.transactions group by 1) a where f <= date '2020-03-08' and not exists (select 1 from silver.transactions t where t.customer_id = a.customer_id and t.t_dat > date '2020-03-08' - {lapsed_window_days})
+    targets: [sample, full]
+    notes: "BR09: only the window ending at period_end counts; a later purchase must not rescue a customer who was lapsed at that date."
+  - id: gq_customer_br10_repeat_threshold
+    question: "Are repeat customers in 2020-W16 those with at least min_visits_for_repeat visits (visit = customer x day x channel)?"
+    tool: query_metrics
+    args: {"metrics": ["repeat_customers"], "period_type": "week", "domain": "customer", "periods": ["2020-W16"]}
+    expect:
+      sql_equals:
+        data[0].metrics.repeat_customers: select count(*) from (select customer_id, count(distinct (t_dat, sales_channel)) v from silver.transactions where date_trunc('week', t_dat) = date '2020-04-13' group by 1) where v >= {min_visits_for_repeat}
+      sum_vs:
+      - sum:
+        - data[0].metrics.repeat_customers
+        op: ne
+        abs: 0
+        sql: select count(*) from (select customer_id, count(distinct (t_dat, sales_channel)) v from silver.transactions where date_trunc('week', t_dat) = date '2020-04-13' group by 1) where v > {min_visits_for_repeat}
+    targets: [sample, full]
+    notes: "BR10 + BR04: repeat means >= 2 visits; a visit is customer x day x channel. A strict '>' variant gives another number, and so does counting lines instead of visits (see the next question)."
+  - id: gq_customer_br10_repeat_counts_visits_not_lines
+    question: "Is repeat_customers for LTD based on visits (day x channel), not on transaction lines?"
+    tool: query_metrics
+    args: {"metrics": ["repeat_customers"], "period_type": "ltd", "domain": "customer"}
+    expect:
+      sql_equals:
+        data[0].metrics.repeat_customers: select count(*) from (select customer_id, count(distinct (t_dat, sales_channel)) v from silver.transactions group by 1) where v >= {min_visits_for_repeat}
+      sum_vs:
+      - sum:
+        - data[0].metrics.repeat_customers
+        op: ne
+        abs: 0
+        sql: select count(*) from (select customer_id, count(*) v from silver.transactions group by 1) where v >= {min_visits_for_repeat}
+    targets: [sample, full]
+    notes: "BR04: several lines on one day and channel are ONE visit."
+  - id: gq_customer_repeat_rate_is_repeat_over_active
+    question: "Is repeat_rate = repeat_customers / active_customers on the same row (2020-W10 and the four dimensions of club_member_status)?"
+    tool: query_metrics
+    args: {"metrics": ["repeat_customers", "active_customers", "repeat_rate"], "period_type": "week", "domain": "customer", "periods": ["2020-W10"], "breakdown": "club_member_status"}
+    check_sql: |
+      with params as (select date '2020-03-02' as ps, cast(date '2020-03-02' + 6 as date) as pe),
+      visit as (
+        select distinct customer_id, t_dat, sales_channel from silver.transactions
+      ),
+      share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from visit group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band,
+          coalesce(cu.club_member_status, '(unknown)') as club_member_status,
+          coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency,
+          case when s.store_share > {preferred_channel_both_max} then 'store'
+                 when s.store_share < {preferred_channel_both_min} then 'online'
+                 else 'both'
+          end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (
+        select customer_id, min(t_dat) as first_date from silver.transactions group by 1
+      ),
+      act as (
+        select t.customer_id,
+          count(distinct (t.t_dat, t.sales_channel)) as n_visits,
+          bool_or(t.sales_channel = 'Store') as has_store,
+          bool_or(t.sales_channel = 'Online') as has_online
+        from silver.transactions t
+        where date_trunc('week', t.t_dat) = date '2020-03-02'
+        group by 1
+      ),
+      w90 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {active_window_days} and t.t_dat <= p.pe
+      ),
+      w180 as (
+        select distinct t.customer_id from silver.transactions t, params p
+        where t.t_dat > p.pe - {lapsed_window_days} and t.t_dat <= p.pe
+      ),
+      counts as (
+        select strftime(date '2020-03-02', '%G-W%V') as period, c.club_member_status as value,
+          count(*) filter (where a.customer_id is not null) as active_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date >= date '{new_customer_start_date}') as new_customers,
+          count(*) filter (where a.customer_id is not null and f.first_date >= p.ps and f.first_date <= p.pe
+                             and f.first_date < date '{new_customer_start_date}') as new_customers_unreported,
+          count(*) filter (where a.customer_id is not null and f.first_date < p.ps) as returning_customers,
+          count(*) filter (where a.n_visits >= {min_visits_for_repeat}) as repeat_customers,
+          count(*) filter (where w90.customer_id is not null) as active_customers_90d,
+          count(*) filter (where f.first_date <= p.pe and w180.customer_id is null) as lapsed_customers,
+          count(*) filter (where a.has_store and a.has_online) as omnichannel_customers,
+          count(*) filter (where a.has_store and not a.has_online) as store_only_customers,
+          count(*) filter (where a.has_online and not a.has_store) as online_only_customers
+        from cust c
+        cross join params p
+        join first_buy f on f.customer_id = c.customer_id
+        left join act a on a.customer_id = c.customer_id
+        left join w90 on w90.customer_id = c.customer_id
+        left join w180 on w180.customer_id = c.customer_id
+        group by 1, 2
+      )
+      select period, value, repeat_customers, active_customers, repeat_customers * 1.0 / nullif(active_customers, 0) as repeat_rate
+      from counts
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Ratios are recomputed from the base columns of the same row; repeat_rate is never averaged across rows. BR10."
+  - id: gq_customer_br11_thresholds_inclusive
+    question: "Do customers with a store-visit share of 0.4 to 0.6 inclusive count as preferred_channel 'both' (LTD)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "ltd", "domain": "customer", "breakdown": "preferred_channel"}
+    expect:
+      table:
+      - path: data
+        key:
+          value: value
+        columns:
+          active_customers: metrics.active_customers
+        sql: |-
+          select case when sh > {preferred_channel_both_max} then 'store' when sh < {preferred_channel_both_min} then 'online' else 'both' end as value, count(*) as active_customers
+          from (select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as sh from (select distinct customer_id, t_dat, sales_channel from silver.transactions) group by 1)
+          group by 1
+      sum_vs:
+      - sum:
+        - data[value=both].metrics.active_customers
+        op: ne
+        abs: 0
+        sql: select count(*) from (select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as sh from (select distinct customer_id, t_dat, sales_channel from silver.transactions) group by 1) where sh > {preferred_channel_both_min} and sh < {preferred_channel_both_max}
+    targets: [sample, full]
+    notes: "BR11 boundaries: 0.4 and 0.6 themselves are 'both'. The strictly-between variant gives another count on this data, so the test can fail on a boundary slip."
+  - id: gq_customer_new_daily_march_total
+    question: "New customers per day, 2020-03-02..2020-03-15 (all customers)?"
+    tool: query_daily
+    args: {"metrics": ["new_customers"], "start_date": "2020-03-02", "end_date": "2020-03-15", "grain": "day", "domain": "customer"}
+    check_sql: |
+      select first_date as period_start, count(*) as new_customers
+      from (select customer_id, min(t_dat) as first_date from silver.transactions group by 1)
+      where first_date between date '2020-03-02' and date '2020-03-15' and first_date >= date '{new_customer_start_date}'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Daily trend: first purchase date counted from silver; BR03 reportable only."
+  - id: gq_customer_new_week_trend_closure
+    question: "New customers per ISO week, 2020-W10..W20 (closure window inside)?"
+    tool: query_daily
+    args: {"metrics": ["new_customers"], "start_date": "2020-03-02", "end_date": "2020-05-17", "grain": "week", "domain": "customer"}
+    check_sql: |
+      select cast(date_trunc('week', first_date) as date) as period_start, count(*) as new_customers
+      from (select customer_id, min(t_dat) as first_date from silver.transactions group by 1)
+      where first_date between date '2020-03-02' and date '2020-05-17' and first_date >= date '{new_customer_start_date}'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Weekly buckets are ISO weeks keyed by Monday."
+  - id: gq_customer_new_week_trend_by_age_band
+    question: "New customers per ISO week by age_band, 2020-03-02..2020-04-12?"
+    tool: query_daily
+    args: {"metrics": ["new_customers"], "start_date": "2020-03-02", "end_date": "2020-04-12", "grain": "week", "group_by": ["age_band"], "domain": "customer"}
+    check_sql: |
+      with share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from (select distinct customer_id, t_dat, sales_channel from silver.transactions) group by 1
+      ),
+      cust as (
+        select cu.customer_id, cu.age_band as age_band
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (select customer_id, min(t_dat) as first_date from silver.transactions group by 1),
+      grid as (   -- the daily mart holds a row for every week x value with at least one purchase
+        select distinct cast(date_trunc('week', t.t_dat) as date) as period_start, c.age_band as age_band
+        from silver.transactions t join cust c on c.customer_id = t.customer_id
+        where t.t_dat between date '2020-03-02' and date '2020-04-12'
+      ),
+      fresh as (
+        select cast(date_trunc('week', f.first_date) as date) as period_start, c.age_band as age_band, count(*) as n
+        from first_buy f join cust c on c.customer_id = f.customer_id
+        where f.first_date between date '2020-03-02' and date '2020-04-12' and f.first_date >= date '{new_customer_start_date}'
+        group by 1, 2
+      )
+      select g.period_start, g.age_band, coalesce(fresh.n, 0) as new_customers
+      from grid g left join fresh on fresh.period_start = g.period_start and fresh.age_band = g.age_band
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Daily mart combination by age_band; weekly buckets are ISO weeks. Additive measure only."
+  - id: gq_customer_new_week_trend_by_club_member_status
+    question: "New customers per ISO week by club_member_status, 2020-03-02..2020-04-12?"
+    tool: query_daily
+    args: {"metrics": ["new_customers"], "start_date": "2020-03-02", "end_date": "2020-04-12", "grain": "week", "group_by": ["club_member_status"], "domain": "customer"}
+    check_sql: |
+      with share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from (select distinct customer_id, t_dat, sales_channel from silver.transactions) group by 1
+      ),
+      cust as (
+        select cu.customer_id, coalesce(cu.club_member_status, '(unknown)') as club_member_status
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (select customer_id, min(t_dat) as first_date from silver.transactions group by 1),
+      grid as (   -- the daily mart holds a row for every week x value with at least one purchase
+        select distinct cast(date_trunc('week', t.t_dat) as date) as period_start, c.club_member_status as club_member_status
+        from silver.transactions t join cust c on c.customer_id = t.customer_id
+        where t.t_dat between date '2020-03-02' and date '2020-04-12'
+      ),
+      fresh as (
+        select cast(date_trunc('week', f.first_date) as date) as period_start, c.club_member_status as club_member_status, count(*) as n
+        from first_buy f join cust c on c.customer_id = f.customer_id
+        where f.first_date between date '2020-03-02' and date '2020-04-12' and f.first_date >= date '{new_customer_start_date}'
+        group by 1, 2
+      )
+      select g.period_start, g.club_member_status, coalesce(fresh.n, 0) as new_customers
+      from grid g left join fresh on fresh.period_start = g.period_start and fresh.club_member_status = g.club_member_status
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Daily mart combination by club_member_status; weekly buckets are ISO weeks. Additive measure only."
+  - id: gq_customer_new_week_trend_by_fashion_news_frequency
+    question: "New customers per ISO week by fashion_news_frequency, 2020-03-02..2020-04-12?"
+    tool: query_daily
+    args: {"metrics": ["new_customers"], "start_date": "2020-03-02", "end_date": "2020-04-12", "grain": "week", "group_by": ["fashion_news_frequency"], "domain": "customer"}
+    check_sql: |
+      with share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from (select distinct customer_id, t_dat, sales_channel from silver.transactions) group by 1
+      ),
+      cust as (
+        select cu.customer_id, coalesce(cu.fashion_news_frequency, '(unknown)') as fashion_news_frequency
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (select customer_id, min(t_dat) as first_date from silver.transactions group by 1),
+      grid as (   -- the daily mart holds a row for every week x value with at least one purchase
+        select distinct cast(date_trunc('week', t.t_dat) as date) as period_start, c.fashion_news_frequency as fashion_news_frequency
+        from silver.transactions t join cust c on c.customer_id = t.customer_id
+        where t.t_dat between date '2020-03-02' and date '2020-04-12'
+      ),
+      fresh as (
+        select cast(date_trunc('week', f.first_date) as date) as period_start, c.fashion_news_frequency as fashion_news_frequency, count(*) as n
+        from first_buy f join cust c on c.customer_id = f.customer_id
+        where f.first_date between date '2020-03-02' and date '2020-04-12' and f.first_date >= date '{new_customer_start_date}'
+        group by 1, 2
+      )
+      select g.period_start, g.fashion_news_frequency, coalesce(fresh.n, 0) as new_customers
+      from grid g left join fresh on fresh.period_start = g.period_start and fresh.fashion_news_frequency = g.fashion_news_frequency
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Daily mart combination by fashion_news_frequency; weekly buckets are ISO weeks. Additive measure only."
+  - id: gq_customer_new_week_trend_by_preferred_channel
+    question: "New customers per ISO week by preferred_channel, 2020-03-02..2020-04-12?"
+    tool: query_daily
+    args: {"metrics": ["new_customers"], "start_date": "2020-03-02", "end_date": "2020-04-12", "grain": "week", "group_by": ["preferred_channel"], "domain": "customer"}
+    check_sql: |
+      with share as (
+        select customer_id, count(*) filter (where sales_channel = 'Store') * 1.0 / count(*) as store_share
+        from (select distinct customer_id, t_dat, sales_channel from silver.transactions) group by 1
+      ),
+      cust as (
+        select cu.customer_id, case when s.store_share > {preferred_channel_both_max} then 'store' when s.store_share < {preferred_channel_both_min} then 'online' else 'both' end as preferred_channel
+        from share s join silver.customers cu on cu.customer_id = s.customer_id
+      ),
+      first_buy as (select customer_id, min(t_dat) as first_date from silver.transactions group by 1),
+      grid as (   -- the daily mart holds a row for every week x value with at least one purchase
+        select distinct cast(date_trunc('week', t.t_dat) as date) as period_start, c.preferred_channel as preferred_channel
+        from silver.transactions t join cust c on c.customer_id = t.customer_id
+        where t.t_dat between date '2020-03-02' and date '2020-04-12'
+      ),
+      fresh as (
+        select cast(date_trunc('week', f.first_date) as date) as period_start, c.preferred_channel as preferred_channel, count(*) as n
+        from first_buy f join cust c on c.customer_id = f.customer_id
+        where f.first_date between date '2020-03-02' and date '2020-04-12' and f.first_date >= date '{new_customer_start_date}'
+        group by 1, 2
+      )
+      select g.period_start, g.preferred_channel, coalesce(fresh.n, 0) as new_customers
+      from grid g left join fresh on fresh.period_start = g.period_start and fresh.preferred_channel = g.preferred_channel
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Daily mart combination by preferred_channel; weekly buckets are ISO weeks. Additive measure only."
+  - id: gq_customer_new_month_total_grain
+    question: "New customers per month grain, 2020-01-01..2020-06-30?"
+    tool: query_daily
+    args: {"metrics": ["new_customers"], "start_date": "2020-01-01", "end_date": "2020-06-30", "grain": "month", "domain": "customer"}
+    check_sql: |
+      select cast(date_trunc('month', first_date) as date) as period_start, count(*) as new_customers
+      from (select customer_id, min(t_dat) as first_date from silver.transactions group by 1)
+      where first_date between date '2020-01-01' and date '2020-06-30' and first_date >= date '{new_customer_start_date}'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Month buckets from the daily mart."
+  - id: gq_customer_refuses_daily_for_non_additive
+    question: "Daily active customers (non-additive, not in the daily mart)?"
+    tool: query_daily
+    args: {"metrics": ["active_customers"], "start_date": "2020-03-02", "end_date": "2020-03-08", "grain": "day", "domain": "customer"}
+    expect:
+      raises: active_customers
+    targets: [sample, full]
+    notes: "Distinct counts cannot be built from daily rows; the tool must refuse and point to query_metrics."
+  - id: gq_customer_refuses_two_dimensions_in_period_mart
+    question: "Active customers by age band AND preferred channel (two dimensions, period mart)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "week", "periods": ["2020-W10"], "breakdown": ["age_band", "preferred_channel"], "domain": "customer"}
+    expect:
+      raises: ONE dimension at a time
+    targets: [sample, full]
+    notes: "Combinations are not stored for non-additive customer metrics; one dimension at a time."
+  - id: gq_customer_refuses_sales_channel_dimension
+    question: "Active customers by sales_channel (not a customer dimension)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "ltd", "breakdown": "sales_channel", "domain": "customer"}
+    expect:
+      raises: sales_channel
+    targets: [sample, full]
+    notes: "sales_channel is not a customer dimension; use preferred_channel or the sales domain."
+  - id: gq_customer_explain_active_customers_br02
+    question: "What counts as an active customer, and which rule and window apply?"
+    tool: explain_metric
+    args: {"metric": "active_customers", "domain": "customer"}
+    covers: ["Q20"]
+    expect:
+      keys:
+      - metric
+      - formula
+      - rules
+      - depends_on
+      equals:
+        metric: active_customers
+        additivity: non_additive
+      any:
+      - path: rules
+        match:
+          id: BR02
+          status: approved
+      sql_equals:
+        rules[id=BR02].value.days: select {active_window_days}
+    targets: [sample, full]
+    notes: "Q20: the definition comes with BR02 and its window value, which must equal the dbt var active_window_days."
+  - id: gq_customer_explain_repeat_rate_br10
+    question: "How is repeat_rate defined (BR10 and the visit grain BR04)?"
+    tool: explain_metric
+    args: {"metric": "repeat_rate", "domain": "customer"}
+    covers: ["Q10"]
+    expect:
+      equals:
+        metric: repeat_rate
+        components:
+        - repeat_customers
+        - active_customers
+        percent: true
+        additivity: ratio
+      any:
+      - path: rules
+        match:
+          id: BR10
+      - path: rules
+        match:
+          id: BR04
+      sql_equals:
+        rules[id=BR10].value.min_visits: select {min_visits_for_repeat}
+    targets: [sample, full]
+    notes: "Ratio of two stored base columns; BR10 threshold equals the dbt var."
+  - id: gq_customer_business_rule_br11_thresholds
+    question: "What are the preferred-channel thresholds (BR11) and is the rule confirmed?"
+    tool: get_business_rules
+    args: {"topic": "BR11"}
+    covers: ["Q12"]
+    expect:
+      equals:
+        rules[id=BR11].status: approved
+      sql_equals:
+        rules[id=BR11].value.both_min: select {preferred_channel_both_min}
+        rules[id=BR11].value.both_max: select {preferred_channel_both_max}
+    targets: [sample, full]
+    notes: "BR11 values equal the dbt vars; approved by the user on 2026-12-08."
+  - id: gq_customer_business_rules_br09_br02_windows
+    question: "What are the BR02 and BR09 windows?"
+    tool: get_business_rules
+    args: {"topic": "days"}
+    expect:
+      sql_equals:
+        rules[id=BR09].value.days: select {lapsed_window_days}
+        rules[id=BR02].value.days: select {active_window_days}
+    targets: [sample, full]
+    notes: "Window rules equal the dbt vars used by the marts and by check_sql."

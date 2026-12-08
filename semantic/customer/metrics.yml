@@ -1,0 +1,269 @@
+# Customer semantic layer (docs/design.md 7.2). Metrics are computed from the customer marts; ratios are never stored.
+# Money is a price index, never currency (BR01). All metrics are draft until golden questions certify them.
+# Extra tables (not metric tables, ignored by the loader): mart_customer_cohort, see extra_tables and period_notes.
+domain: customer
+tables:
+  period:  gold.mart_customer_metrics_period
+  daily:   gold.mart_customer_metrics_daily
+  periods: gold.mart_customer_period
+  status:  gold.mart_customer_data_status
+
+# Not a metrics table: documented here so readers and tools know it exists (read it with run_sql-style tools, not metric tools).
+extra_tables:
+  cohort:
+    table: gold.mart_customer_cohort
+    grain: "cohort_month x months_since_first (reportable cohorts only, BR03)"
+    columns: [cohort_month, months_since_first, cohort_size, active_customers, sales, is_partial]
+    usage: "Retention = active_customers / cohort_size, computed at query time. Never sum over months_since_first."
+
+period_notes: |
+  How to query gold.mart_customer_metrics_period (one row per period x grid row):
+  1. Pick the period: period_type (ltd | week | month) plus period_label (e.g. '2020-W12', '2020-03') or a
+     period_start range. LTD covers the whole data (2018-09-20 to as_of_date).
+  2. Pick the grid with the `breakdown` column. breakdown = '(All)' is the ONE total row of the period (every
+     dimension column is '(All)'). breakdown = '<dimension id>' holds one row per value of that single dimension,
+     the other three dimension columns being '(All)'. Always filter on breakdown, never only on the value column.
+  3. One dimension at a time: combinations are not stored. The daily mart carries the four dimensions together
+     but only the additive measures (new_customers, visits, sales, units). sales_channel is NOT a customer dimension.
+  4. Each customer has exactly ONE value per dimension (age_band, club_member_status, fashion_news_frequency,
+     preferred_channel), so every customer count adds up across the values of ONE dimension (the sum equals the
+     '(All)' row). Counts never add up across periods: a customer is active in many weeks. Never sum weeks to get
+     a month or LTD; read the month or LTD row.
+  5. Definitions on the same row: new_customers + new_customers_unreported + returning_customers = active_customers.
+     new_customers = first purchase in the period and on/after 2019-03-01 (BR03). new_customers_unreported = first
+     purchase in the period but before 2019-03-01 (warm-up, probably existing customers). returning_customers =
+     active with first purchase before the period start. omnichannel + store_only + online_only = active_customers
+     (BR05 mapping assumed).
+  6. active_customers_90d and lapsed_customers use rolling windows (period_end - N, period_end] with N = 90 (BR02)
+     and 180 (BR09), independent of the period length. lapsed = customers who bought before period_end but not in the
+     last 180 days. No ever-active base column is stored, so no lapsed share is offered.
+  7. preferred_channel (BR11) is a static trait over the WHOLE history (store-visit share > 0.6 store, < 0.4 online,
+     0.4 to 0.6 inclusive both). It looks ahead of the period: do not read it as 'as of' the period.
+  8. Ratios (period_ratio) are computed at query time from the base columns of the SAME row. Never average stored ratios.
+  9. Cite data_through and flag is_partial periods (BR06). Weeks are ISO weeks starting Monday. No web or session data.
+  10. Cohorts: gold.mart_customer_cohort (cohort_month x months_since_first) feeds retention curves; see extra_tables.
+
+dimensions:
+  age_band:
+    column: age_band
+    label: Age band
+    total_value: "(All)"
+    synonyms: [age, age group, age bracket]
+    values: ["<25", "25-34", "35-44", "45-54", "55+", "Unknown"]
+    depends_on: [silver.customers.age_band]
+    in_daily_mart: true
+    description: "Customer age band (BR07); null age is Unknown."
+  club_member_status:
+    column: club_member_status
+    label: Club member status
+    total_value: "(All)"
+    synonyms: [club, club member, loyalty status, membership]
+    values: ["ACTIVE", "PRE-CREATE", "LEFT CLUB", "(unknown)"]
+    depends_on: [silver.customers.club_member_status]
+    in_daily_mart: true
+    description: "Customer club status: ACTIVE, PRE-CREATE, LEFT CLUB; (unknown) when missing."
+  fashion_news_frequency:
+    column: fashion_news_frequency
+    label: Fashion news frequency
+    total_value: "(All)"
+    synonyms: [newsletter, fashion news, newsletter frequency]
+    values: ["NONE", "MONTHLY", "REGULARLY", "(unknown)"]
+    depends_on: [silver.customers.fashion_news_frequency]
+    in_daily_mart: true
+    description: "How often the customer receives fashion news: NONE, MONTHLY, REGULARLY; (unknown) when missing."
+  preferred_channel:
+    column: preferred_channel
+    label: Preferred channel
+    total_value: "(All)"
+    synonyms: [favourite channel, main channel, channel preference]
+    values: ["store", "online", "both"]
+    depends_on: [silver.transactions.sales_channel, silver.transactions.customer_id]
+    in_daily_mart: true
+    description: "Channel the customer mostly buys in over the whole history: store-visit share above 0.6 is store, below 0.4 is online, 0.4 to 0.6 inclusive is both (BR11). Static trait; the channel mapping is assumed (BR05)."
+
+metrics:
+  active_customers:
+    kind: period_base
+    column: active_customers
+    label: "Active customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT transactions.customer_id)"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: non_additive
+    additive_across: [age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_breakdown_customer_active_by_age_band_w16..gq_customer_explain_active_customers_br02 (36 passing)
+    description: "Distinct customers with at least one purchase in the period (BR02, period flavour). Same definition as the sales domain. Adds up across the values of ONE customer dimension (one value per customer) but never across periods. Not in the daily mart."
+  new_customers:
+    kind: period_base
+    column: new_customers
+    daily_column: new_customers
+    label: "New customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE first purchase date in the period AND first purchase date >= new_customer_start_date"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: additive
+    grain: [day, age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_compare_customer_new_by_age_band_w10_w14..gq_customer_new_month_total_grain (34 passing)
+    description: "Customers whose first purchase seen in the data falls in the period and is reportable (on or after 2019-03-01, BR03). A customer is new once, so the measure adds up across days, weeks and dimension values. The data starts on 2018-09-20 so earlier firsts are mostly existing customers; the warm-up reduces but does not remove that bias."
+  new_customers_unreported:
+    kind: period_base
+    column: new_customers_unreported
+    label: "New customers (unreported, warm-up)"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE first purchase date in the period AND first purchase date < new_customer_start_date"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: additive
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_new_unreported_returning_identity_m202004 (25 passing)
+    description: "First purchases in the period that fall before the reporting start 2019-03-01 (BR03 warm-up). They are probably existing customers, so they are not reported as new. new_customers + new_customers_unreported + returning_customers = active_customers. Period mart only."
+  returning_customers:
+    kind: period_base
+    column: returning_customers
+    label: "Returning customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE active in the period AND first purchase date < period start"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: non_additive
+    additive_across: [age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_new_unreported_returning_identity_m202004 (25 passing)
+    description: "Active customers whose first purchase seen in the data is before the period start (BR03). Includes customers of the warm-up window whose true first purchase is unknown. Not additive across periods."
+  repeat_customers:
+    kind: period_base
+    column: repeat_customers
+    label: "Repeat customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE visits in the period >= min_visits_for_repeat"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat, silver.transactions.sales_channel]
+    additivity: non_additive
+    additive_across: [age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_repeat_rate_is_repeat_over_active (23 passing)
+    description: "Active customers with at least 2 visits in the period (BR10); a visit is customer x day x channel (BR04). Not additive across periods."
+  active_customers_90d:
+    kind: period_base
+    column: active_customers_90d
+    label: "Active customers (rolling 90 days)"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE last purchase date in (period_end - 90 days, period_end]"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: non_additive
+    additive_across: [age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_br02_window_ignores_period_length (24 passing)
+    description: "Rolling active customers (BR02): a purchase in the 90 days ending at the period end, independent of the period length. A point-in-time stock; never sum across periods."
+  lapsed_customers:
+    kind: period_base
+    column: lapsed_customers
+    label: "Lapsed customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE first purchase date <= period_end AND no purchase in (period_end - 180 days, period_end]"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: non_additive
+    additive_across: [age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_br09_lapsed_ignores_future_purchases (23 passing)
+    description: "Customers who bought before the period end but not in the 180 days ending at the period end (BR09). Point-in-time stock; early periods look small because history before 2018-09-20 is unknown. No share is offered because no ever-active base column is stored."
+  omnichannel_customers:
+    kind: period_base
+    column: omnichannel_customers
+    label: "Omnichannel customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE the customer bought in both Store and Online in the period"
+    depends_on: [silver.transactions.customer_id, silver.transactions.sales_channel, silver.transactions.t_dat]
+    additivity: non_additive
+    additive_across: [age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_channel_identity_wk16 (21 passing)
+    description: "Active customers who bought in both channels within the period. Depends on the assumed channel mapping (BR05). Not additive across periods. omnichannel + store_only + online_only = active_customers."
+  store_only_customers:
+    kind: period_base
+    column: store_only_customers
+    label: "Store-only customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE the customer bought only in Store in the period"
+    depends_on: [silver.transactions.customer_id, silver.transactions.sales_channel, silver.transactions.t_dat]
+    additivity: non_additive
+    additive_across: [age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_channel_identity_wk16 (21 passing)
+    description: "Active customers who bought only in the Store channel within the period. Depends on the assumed mapping 1=Store (BR05). Not additive across periods."
+  online_only_customers:
+    kind: period_base
+    column: online_only_customers
+    label: "Online-only customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) WHERE the customer bought only in Online in the period"
+    depends_on: [silver.transactions.customer_id, silver.transactions.sales_channel, silver.transactions.t_dat]
+    additivity: non_additive
+    additive_across: [age_band, club_member_status, fashion_news_frequency, preferred_channel]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_channel_identity_wk16 (21 passing)
+    description: "Active customers who bought only in the Online channel within the period. Depends on the assumed mapping 2=Online (BR05). Not additive across periods."
+  repeat_rate:
+    kind: period_ratio
+    numerator: repeat_customers
+    denominator: active_customers
+    label: "Repeat rate"
+    unit: "%"
+    percent: true
+    formula: "repeat_customers / active_customers"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat, silver.transactions.sales_channel]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_trend_customer_repeat_rate_weekly..gq_customer_explain_repeat_rate_br10 (24 passing)
+    description: "Share of active customers with at least 2 visits in the period (BR10, BR04, BR02). Fraction; percent: true means display x 100. Do not sum or average across rows."
+  new_share:
+    kind: period_ratio
+    numerator: new_customers
+    denominator: active_customers
+    label: "New customer share"
+    unit: "%"
+    percent: true
+    formula: "new_customers / active_customers"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_new_customers_br03_m201903 (22 passing)
+    description: "Reportable new customers divided by active customers (BR03, BR02). Understates acquisition before 2019-03-01 because first purchases in the warm-up are not reported as new (they are in new_customers_unreported). Fraction; percent: true means display x 100."
+  returning_share:
+    kind: period_ratio
+    numerator: returning_customers
+    denominator: active_customers
+    label: "Returning customer share"
+    unit: "%"
+    percent: true
+    formula: "returning_customers / active_customers"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_new_customers_br03_m201903 (22 passing)
+    description: "Returning customers divided by active customers (BR03, BR02). Fraction; percent: true means display x 100. Do not sum."
+  omnichannel_share:
+    kind: period_ratio
+    numerator: omnichannel_customers
+    denominator: active_customers
+    label: "Omnichannel share"
+    unit: "%"
+    percent: true
+    formula: "omnichannel_customers / active_customers"
+    depends_on: [silver.transactions.customer_id, silver.transactions.sales_channel, silver.transactions.t_dat]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_customer_all_ltd_total..gq_customer_by_preferred_channel_m202004 (20 passing)
+    description: "Share of active customers who bought in both channels in the period. Depends on the assumed channel mapping (BR05). Fraction; percent: true means display x 100."

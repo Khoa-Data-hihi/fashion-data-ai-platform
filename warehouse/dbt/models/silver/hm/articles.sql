@@ -1,0 +1,28 @@
+{# Silver articles: typed, trimmed strings, 1:1 with the source. #}
+select
+    trim(cast(article_id as varchar)) as article_id,
+    cast(product_code as integer) as product_code,
+    trim(cast(prod_name as varchar)) as prod_name,
+    cast(product_type_no as integer) as product_type_no,
+    trim(cast(product_type_name as varchar)) as product_type_name,
+    trim(cast(product_group_name as varchar)) as product_group_name,
+    cast(graphical_appearance_no as integer) as graphical_appearance_no,
+    trim(cast(graphical_appearance_name as varchar)) as graphical_appearance_name,
+    cast(colour_group_code as integer) as colour_group_code,
+    trim(cast(colour_group_name as varchar)) as colour_group_name,
+    cast(perceived_colour_value_id as integer) as perceived_colour_value_id,
+    trim(cast(perceived_colour_value_name as varchar)) as perceived_colour_value_name,
+    cast(perceived_colour_master_id as integer) as perceived_colour_master_id,
+    trim(cast(perceived_colour_master_name as varchar)) as perceived_colour_master_name,
+    cast(department_no as integer) as department_no,
+    trim(cast(department_name as varchar)) as department_name,
+    trim(cast(index_code as varchar)) as index_code,
+    trim(cast(index_name as varchar)) as index_name,
+    cast(index_group_no as integer) as index_group_no,
+    trim(cast(index_group_name as varchar)) as index_group_name,
+    cast(section_no as integer) as section_no,
+    trim(cast(section_name as varchar)) as section_name,
+    cast(garment_group_no as integer) as garment_group_no,
+    trim(cast(garment_group_name as varchar)) as garment_group_name,
+    trim(cast(detail_desc as varchar)) as detail_desc
+from {{ source('hm', 'articles') }}

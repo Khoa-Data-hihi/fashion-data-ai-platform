@@ -1,0 +1,125 @@
+# Seed definitions. ref_sales_channel is BR05: the 1=Store / 2=Online mapping is still UNCONFIRMED (Phase 0 profiling).
+version: 2
+seeds:
+- name: ref_sales_channel
+  description: Mapping from the raw sales channel code to its name (BR05). The mapping is assumed and still unconfirmed
+    by profiling.
+  meta:
+    grain: one row per sales channel code
+    source_file: warehouse/dbt/seeds/ref/ref_sales_channel.csv
+    owner: data
+  config:
+    column_types:
+      sales_channel_id: integer
+      sales_channel: varchar
+  columns:
+  - name: sales_channel_id
+    data_type: integer
+    description: Raw channel code (1 or 2).
+    meta:
+      business_name: Sales channel code
+      source_column: sales_channel_id
+    data_tests:
+    - not_null
+    - unique
+  - name: sales_channel
+    data_type: varchar
+    description: Channel name for the code.
+    meta:
+      business_name: Sales channel
+      source_column: derived
+      allowed_values:
+      - Store
+      - Online
+      caveat: BR05 unconfirmed; the common reading is 1 = Store, 2 = Online.
+    data_tests:
+    - not_null
+    - unique
+- name: ref_age_band
+  description: Age band definitions (BR07) mirrored from the dbt var age_bands; bounds are inclusive and the Unknown
+    band has no bounds.
+  meta:
+    grain: one row per age band
+    source_file: warehouse/dbt/seeds/ref/ref_age_band.csv
+    owner: data
+  config:
+    column_types:
+      label: varchar
+      min_age: integer
+      max_age: integer
+      sort_order: integer
+  columns:
+  - name: label
+    data_type: varchar
+    description: Age band label.
+    meta:
+      business_name: Age band
+      source_column: derived
+      allowed_values:
+      - <25
+      - 25-34
+      - 35-44
+      - 45-54
+      - 55+
+      - Unknown
+    data_tests:
+    - not_null
+    - unique
+  - name: min_age
+    data_type: integer
+    description: Lowest age in the band, inclusive; null for Unknown.
+    meta:
+      business_name: Minimum age
+      source_column: derived
+      unit: years
+  - name: max_age
+    data_type: integer
+    description: Highest age in the band, inclusive; null for Unknown.
+    meta:
+      business_name: Maximum age
+      source_column: derived
+      unit: years
+  - name: sort_order
+    data_type: integer
+    description: Display order of the band, youngest first, Unknown last.
+    meta:
+      business_name: Sort order
+      source_column: derived
+    data_tests:
+    - not_null
+    - unique
+- name: ref_index_group_order
+  description: Display order of the index groups (top level of the assortment hierarchy).
+  meta:
+    grain: one row per index group
+    source_file: warehouse/dbt/seeds/ref/ref_index_group_order.csv
+    owner: data
+  config:
+    column_types:
+      index_group_name: varchar
+      sort_order: integer
+  columns:
+  - name: index_group_name
+    data_type: varchar
+    description: Index group name, matching articles.index_group_name.
+    meta:
+      business_name: Index group
+      source_column: derived
+      allowed_values:
+      - Ladieswear
+      - Divided
+      - Menswear
+      - Sport
+      - Baby/Children
+    data_tests:
+    - not_null
+    - unique
+  - name: sort_order
+    data_type: integer
+    description: Display order of the index group.
+    meta:
+      business_name: Sort order
+      source_column: derived
+    data_tests:
+    - not_null
+    - unique

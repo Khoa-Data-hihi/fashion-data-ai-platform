@@ -1,0 +1,559 @@
+# Golden questions for the Phase 5 customer-level tools and alert A10: recommend_for_customer, get_customer_profile, list_alerts.
+#
+# Customers are chosen BY SQL at test time (`pick:`; silver only, `ORDER BY md5(customer_id)` so the choice is deterministic
+# and arbitrary) and referred to as {pick_<name>}; the runner never prints a full customer id (first 8 characters + "...").
+# INDEPENDENT = expected values come from silver.* (profile numbers, attributes, A10 numbers re-derived through
+# evals/reco/fragments.yml). CONSISTENCY = compared with the stored serving list (reco.reco_predictions), which the
+# serving run writes and no silver query can reproduce cheaply; the list itself is validated through the evaluation
+# questions in evals/reco/ (the same engine, trained on an earlier cutoff).
+questions:
+  - id: gq_recotools_recommend_twelve_items_equal_serving_list
+    question: Which 12 articles do we recommend to a given customer, in order, and why?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {customer_id: "{pick_customer}", model: blend, k: 12, row_count: 12, truncated: false}
+      length: {data: 12}
+      table:
+        - path: data
+          key: {rank: rank}
+          columns:
+            article_id: article_id
+            reason: reason
+            score: {path: score, abs: 1.0e-6}
+            product_name: product_name
+            product_type: product_type
+            product_group: product_group
+            index_group: index_group
+            colour_group: colour_group
+            department: department
+          sql: |
+            SELECT p.rank, p.article_id, p.reason, p.score,
+                   a.prod_name AS product_name, a.product_type_name AS product_type, a.product_group_name AS product_group,
+                   a.index_group_name AS index_group, a.colour_group_name AS colour_group, a.department_name AS department
+            FROM reco.reco_predictions p JOIN silver.articles a USING (article_id)
+            WHERE p.customer_id = '{pick_customer}' AND p.model = 'blend' AND p.as_of_date = DATE '{as_of_date}'
+      only_hash_ids: ["{pick_customer}"]
+    covers: [Q17]
+    notes: "CONSISTENCY: rank, article, reason and score equal reco.reco_predictions (blend) of the latest serving run for that customer; attributes equal silver.articles (INDEPENDENT of the tool's join to gold.dim_article). Exactly 12 rows, ranks 1..12 (key set must match). No other customer id appears in the answer."
+
+  - id: gq_recotools_recommend_ranks_one_to_twelve_distinct_articles
+    question: Is the list a proper ranking (ranks 1..12, twelve different articles)?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      sum_vs:
+        - {sum: ["data[*].rank"], op: eq, sql: "SELECT sum(r) FROM range(1, 13) t(r)"}
+      sql_true:
+        - "SELECT count(DISTINCT article_id) = 12 AND min(rank) = 1 AND max(rank) = 12 FROM reco.reco_predictions WHERE customer_id = '{pick_customer}' AND model = 'blend'"
+      sql_equals:
+        "data[0].rank": "SELECT 1"
+        "data[-1].rank": "SELECT 12"
+    covers: [Q17]
+    notes: "CONSISTENCY (structure): ranks are 1..12 in order and the stored list has twelve distinct articles."
+
+  - id: gq_recotools_recommend_scores_follow_rank
+    question: Do the scores decrease with the rank inside the customer's list?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      sql_equals:
+        "data[0].score": {sql: "SELECT max(score) FROM reco.reco_predictions WHERE customer_id = '{pick_customer}' AND model = 'blend'", abs: 1.0e-6}
+        "data[-1].score": {sql: "SELECT min(score) FROM reco.reco_predictions WHERE customer_id = '{pick_customer}' AND model = 'blend'", abs: 1.0e-6}
+      sql_true:
+        - "SELECT bool_and(s >= nxt) FROM (SELECT score AS s, lead(score) OVER (ORDER BY rank) AS nxt FROM reco.reco_predictions WHERE customer_id = '{pick_customer}' AND model = 'blend') WHERE nxt IS NOT NULL"
+    covers: [Q17]
+    notes: "CONSISTENCY (ordering): rank 1 carries the highest score, rank 12 the lowest, scores never increase down the list."
+
+  - id: gq_recotools_recommend_attributes_equal_silver_articles
+    question: Are the product attributes shown with each recommendation the ones of the article catalogue?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: 5}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      length: {data: 5}
+      table:
+        - path: data
+          key: {article_id: article_id}
+          columns:
+            product_name: product_name
+            product_type: product_type
+            product_group: product_group
+            index_group: index_group
+            colour_group: colour_group
+            department: department
+          sql: |
+            SELECT p.article_id, a.prod_name AS product_name, a.product_type_name AS product_type, a.product_group_name AS product_group,
+                   a.index_group_name AS index_group, a.colour_group_name AS colour_group, a.department_name AS department
+            FROM reco.reco_predictions p JOIN silver.articles a USING (article_id)
+            WHERE p.customer_id = '{pick_customer}' AND p.model = 'blend' AND p.as_of_date = DATE '{as_of_date}' AND p.rank <= 5
+    covers: [Q17]
+    notes: "INDEPENDENT for the attributes (silver.articles, not gold.dim_article); the five articles are the stored top 5."
+
+  - id: gq_recotools_recommend_k_1_returns_top_1
+    question: What are the top 1 recommendations for a customer (k = 1)?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: 1}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {k: 1, row_count: 1, truncated: false}
+      length: {data: 1}
+      table:
+        - path: data
+          key: {rank: rank}
+          columns: {article_id: article_id}
+          sql: "SELECT rank, article_id FROM reco.reco_predictions WHERE customer_id = '{pick_customer}' AND model = 'blend' AND rank <= 1"
+    covers: [Q17]
+    notes: "CONSISTENCY (k bounds): k = 1 returns exactly the first 1 stored ranks."
+
+  - id: gq_recotools_recommend_k_5_returns_top_5
+    question: What are the top 5 recommendations for a customer (k = 5)?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: 5}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {k: 5, row_count: 5, truncated: false}
+      length: {data: 5}
+      table:
+        - path: data
+          key: {rank: rank}
+          columns: {article_id: article_id}
+          sql: "SELECT rank, article_id FROM reco.reco_predictions WHERE customer_id = '{pick_customer}' AND model = 'blend' AND rank <= 5"
+    covers: [Q17]
+    notes: "CONSISTENCY (k bounds): k = 5 returns exactly the first 5 stored ranks."
+
+  - id: gq_recotools_recommend_k_12_returns_top_12
+    question: What are the top 12 recommendations for a customer (k = 12)?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: 12}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {k: 12, row_count: 12, truncated: false}
+      length: {data: 12}
+      table:
+        - path: data
+          key: {rank: rank}
+          columns: {article_id: article_id}
+          sql: "SELECT rank, article_id FROM reco.reco_predictions WHERE customer_id = '{pick_customer}' AND model = 'blend' AND rank <= 12"
+    covers: [Q17]
+    notes: "CONSISTENCY (k bounds): k = 12 returns exactly the first 12 stored ranks."
+
+  - id: gq_recotools_recommend_refuses_k_zero
+    question: Is k = 0 refused (below the minimum)?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: 0}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      raises: "k must be between 1 and 12"
+    covers: [Q17]
+    notes: "k must be an integer from 1 to 12 (the lists hold 12 items)."
+
+  - id: gq_recotools_recommend_refuses_k_thirteen
+    question: Is k = 13 refused (above the maximum)?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: 13}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      raises: "k must be between 1 and 12"
+    covers: [Q17]
+    notes: "k must be an integer from 1 to 12 (the lists hold 12 items)."
+
+  - id: gq_recotools_recommend_refuses_k_boolean
+    question: Is k = true refused (a boolean, not an integer)?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: true}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      raises: "k must be an integer"
+    covers: [Q17]
+    notes: "k must be an integer from 1 to 12 (the lists hold 12 items)."
+
+  - id: gq_recotools_recommend_refuses_k_fraction
+    question: Is k = 2.5 refused (not an integer)?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: 2.5}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      raises: "k must be an integer"
+    covers: [Q17]
+    notes: "k must be an integer from 1 to 12 (the lists hold 12 items)."
+
+  - id: gq_recotools_recommend_unknown_customer_refused
+    question: What do we recommend to a customer id that does not exist?
+    tool: recommend_for_customer
+    args: {customer_id: "0000000000000000000000000000000000000000000000000000000000000000"}
+    expect:
+      raises: "was not found in the warehouse"
+    covers: [Q17]
+    notes: "No list is invented for an unknown id: the refusal says to check the full 64-character hash and the sample subset."
+  - id: gq_recotools_recommend_malformed_customer_id_refused
+    question: What do we recommend for an empty or malformed customer id?
+    tool: recommend_for_customer
+    args: {customer_id: "not a hash!"}
+    expect:
+      raises: "customer_id must contain only letters and digits"
+    covers: [Q17]
+    notes: "Input validation: ids are letters and digits, at most 64 characters, and only travel as bound parameters."
+
+  - id: gq_recotools_recommend_customer_without_purchases_gets_no_list
+    question: What do we recommend to a customer who never purchased?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_nopurchase}"}
+    pick: {nopurchase: "SELECT customer_id FROM silver.customers WHERE customer_id NOT IN (SELECT customer_id FROM silver.transactions) ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {row_count: 0}
+      length: {data: 0}
+      contains: {notes: "no recommendations"}
+      only_hash_ids: ["{pick_nopurchase}"]
+    covers: [Q17]
+    notes: "A known customer with no purchase history gets an empty list and a note (no list is substituted); the engine serves customers who purchased at least once."
+  - id: gq_recotools_recommend_run_and_data_through
+    question: Which serving run and as-of date does the recommendation list come from?
+    tool: recommend_for_customer
+    args: {customer_id: "{pick_customer}", k: 3}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      sql_equals:
+        as_of_date: "SELECT '{as_of_date}'"
+        data_through: "SELECT strftime(max(t_dat), '%Y-%m-%d') FROM silver.transactions"
+        run_id: "SELECT run_id FROM reco.reco_runs WHERE kind = 'serving' ORDER BY as_of_date DESC, created_at DESC LIMIT 1"
+      contains: {notes: "baseline recommender (popularity / repurchase / bought-together blend)"}
+    covers: [Q17]
+    notes: "The list is labelled as a baseline recommender of the serving run trained up to the as-of date; data_through equals the last silver transaction date."
+
+  - id: gq_recotools_profile_purchase_totals
+    question: What are this customer's first and last purchase dates, visits, lines and sales?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {customer_id: "{pick_customer}", "purchases.sales_unit": "price index", row_count: 1}
+      sql_equals:
+        purchases.first_purchase_date: "SELECT strftime(min(t_dat), '%Y-%m-%d') FROM silver.transactions WHERE customer_id = '{pick_customer}'"
+        purchases.last_purchase_date: "SELECT strftime(max(t_dat), '%Y-%m-%d') FROM silver.transactions WHERE customer_id = '{pick_customer}'"
+        purchases.days_since_last_purchase: "SELECT date_diff('day', max(t_dat), DATE '{as_of_date}') FROM silver.transactions WHERE customer_id = '{pick_customer}'"
+        purchases.visits: "SELECT count(*) FROM (SELECT DISTINCT t_dat, sales_channel FROM silver.transactions WHERE customer_id = '{pick_customer}')"
+        purchases.lines: "SELECT count(*) FROM silver.transactions WHERE customer_id = '{pick_customer}'"
+        purchases.sales: "SELECT sum(price) FROM silver.transactions WHERE customer_id = '{pick_customer}'"
+        as_of_date: "SELECT '{as_of_date}'"
+      only_hash_ids: ["{pick_customer}"]
+    notes: "INDEPENDENT: every number recomputed on silver.transactions for that customer (visit = distinct customer x day x channel, BR04; sales = price index). Aggregates only."
+
+  - id: gq_recotools_profile_attributes_equal_silver_customers
+    question: What are the customer's age band, club status and fashion-news frequency?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      sql_equals:
+        attributes.age_band: "SELECT age_band FROM silver.customers WHERE customer_id = '{pick_customer}'"
+        attributes.club_member_status: "SELECT club_member_status FROM silver.customers WHERE customer_id = '{pick_customer}'"
+        attributes.fashion_news_frequency: "SELECT fashion_news_frequency FROM silver.customers WHERE customer_id = '{pick_customer}'"
+    notes: "INDEPENDENT: attributes equal silver.customers (the age band follows BR07)."
+
+  - id: gq_recotools_profile_channel_split_equals_silver
+    question: How do the customer's visits, lines and sales split between Store and Online?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_both}"}
+    pick: {both: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 AND count(DISTINCT sales_channel) = 2 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      length: {channels: 2}
+      table:
+        - path: channels
+          key: {sales_channel: sales_channel}
+          columns:
+            visits: visits
+            lines: lines
+            sales: {path: sales, abs: 5.0e-5}
+            visit_share: {path: visit_share, abs: 5.0e-5}
+          sql: |
+            SELECT sales_channel, count(DISTINCT t_dat) AS visits, count(*) AS lines, sum(price) AS sales,
+                   count(DISTINCT t_dat)::DOUBLE / (SELECT count(*) FROM (SELECT DISTINCT t_dat, sales_channel FROM silver.transactions WHERE customer_id = '{pick_both}')) AS visit_share
+            FROM silver.transactions WHERE customer_id = '{pick_both}' GROUP BY 1
+      sum_vs:
+        - {sum: ["channels[*].visits"], op: eq, vs: ["purchases.visits"]}
+        - {sum: ["channels[*].lines"], op: eq, vs: ["purchases.lines"]}
+        - {sum: ["channels[*].sales"], op: eq, vs: ["purchases.sales"], abs: 1.0e-3}
+      contains: {notes: "BR04"}
+    notes: "INDEPENDENT: the per-channel visits/lines/sales/visit share recomputed on silver for a customer who used both channels; the channels add up to the totals (visits add up across channels: a visit has one channel)."
+
+  - id: gq_recotools_profile_top_product_groups_equal_silver
+    question: Which are the customer's top three product groups by sales?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      table:
+        - path: top_product_groups
+          key: {value: value}
+          columns:
+            sales: {path: sales, abs: 5.0e-5}
+            lines: lines
+            sales_share: {path: sales_share, abs: 1.0e-4}
+          sql: |
+            SELECT coalesce(a.product_group_name, '(unknown)') AS value, sum(t.price) AS sales, count(*) AS lines,
+                   sum(t.price) / (SELECT sum(price) FROM silver.transactions WHERE customer_id = '{pick_customer}') AS sales_share
+            FROM silver.transactions t LEFT JOIN silver.articles a USING (article_id)
+            WHERE t.customer_id = '{pick_customer}' GROUP BY 1 ORDER BY sales DESC, value LIMIT 3
+      sql_equals:
+        "top_product_groups[0].value": "SELECT coalesce(a.product_group_name, '(unknown)') FROM silver.transactions t LEFT JOIN silver.articles a USING (article_id) WHERE t.customer_id = '{pick_customer}' GROUP BY 1 ORDER BY sum(t.price) DESC, 1 LIMIT 1"
+    notes: "INDEPENDENT: top three product groups by sales (price index), their line counts and sales share recomputed from silver.transactions + silver.articles; the first value is also checked as the argmax (ties broken by name)."
+
+  - id: gq_recotools_profile_top_index_groups_equal_silver
+    question: Which are the customer's top three index groups by sales?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      table:
+        - path: top_index_groups
+          key: {value: value}
+          columns:
+            sales: {path: sales, abs: 5.0e-5}
+            lines: lines
+            sales_share: {path: sales_share, abs: 1.0e-4}
+          sql: |
+            SELECT coalesce(a.index_group_name, '(unknown)') AS value, sum(t.price) AS sales, count(*) AS lines,
+                   sum(t.price) / (SELECT sum(price) FROM silver.transactions WHERE customer_id = '{pick_customer}') AS sales_share
+            FROM silver.transactions t LEFT JOIN silver.articles a USING (article_id)
+            WHERE t.customer_id = '{pick_customer}' GROUP BY 1 ORDER BY sales DESC, value LIMIT 3
+      sql_equals:
+        "top_index_groups[0].value": "SELECT coalesce(a.index_group_name, '(unknown)') FROM silver.transactions t LEFT JOIN silver.articles a USING (article_id) WHERE t.customer_id = '{pick_customer}' GROUP BY 1 ORDER BY sum(t.price) DESC, 1 LIMIT 1"
+    notes: "INDEPENDENT: top three index groups by sales (price index), their line counts and sales share recomputed from silver.transactions + silver.articles; the first value is also checked as the argmax (ties broken by name)."
+
+  - id: gq_recotools_profile_top_colour_groups_equal_silver
+    question: Which are the customer's top three colour groups by sales?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      table:
+        - path: top_colour_groups
+          key: {value: value}
+          columns:
+            sales: {path: sales, abs: 5.0e-5}
+            lines: lines
+            sales_share: {path: sales_share, abs: 1.0e-4}
+          sql: |
+            SELECT coalesce(a.colour_group_name, '(unknown)') AS value, sum(t.price) AS sales, count(*) AS lines,
+                   sum(t.price) / (SELECT sum(price) FROM silver.transactions WHERE customer_id = '{pick_customer}') AS sales_share
+            FROM silver.transactions t LEFT JOIN silver.articles a USING (article_id)
+            WHERE t.customer_id = '{pick_customer}' GROUP BY 1 ORDER BY sales DESC, value LIMIT 3
+      sql_equals:
+        "top_colour_groups[0].value": "SELECT coalesce(a.colour_group_name, '(unknown)') FROM silver.transactions t LEFT JOIN silver.articles a USING (article_id) WHERE t.customer_id = '{pick_customer}' GROUP BY 1 ORDER BY sum(t.price) DESC, 1 LIMIT 1"
+    notes: "INDEPENDENT: top three colour groups by sales (price index), their line counts and sales share recomputed from silver.transactions + silver.articles; the first value is also checked as the argmax (ties broken by name)."
+
+  - id: gq_recotools_profile_flags_active_customer
+    question: Is an active customer flagged active and not lapsed (BR02, BR09)?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_active}"}
+    pick: {active: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 3 AND max(t_dat) > DATE '{as_of_date}' - INTERVAL {active_window_days} DAY ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {"flags.is_active": true, "flags.is_lapsed": false}
+      sql_equals:
+        flags.is_active: "SELECT max(t_dat) > DATE '{as_of_date}' - INTERVAL {active_window_days} DAY FROM silver.transactions WHERE customer_id = '{pick_active}'"
+        flags.is_lapsed: "SELECT max(t_dat) <= DATE '{as_of_date}' - INTERVAL {lapsed_window_days} DAY FROM silver.transactions WHERE customer_id = '{pick_active}'"
+        flags.active_window_days: "SELECT {active_window_days}"
+        flags.lapsed_window_days: "SELECT {lapsed_window_days}"
+        flags.is_new_customer_reportable: "SELECT min(t_dat) >= DATE '{new_customer_start_date}' FROM silver.transactions WHERE customer_id = '{pick_active}'"
+    notes: "INDEPENDENT: flags recomputed from the last purchase date with the dbt-var windows (placeholders {active_window_days}, {lapsed_window_days}, {new_customer_start_date}); windows are (as_of - N, as_of]."
+
+  - id: gq_recotools_profile_flags_lapsed_customer
+    question: Is a lapsed customer flagged lapsed and not active (BR09)?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_lapsed}"}
+    pick: {lapsed: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING max(t_dat) <= DATE '{as_of_date}' - INTERVAL {lapsed_window_days} DAY ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {"flags.is_active": false, "flags.is_lapsed": true}
+      sql_equals:
+        flags.is_active: "SELECT max(t_dat) > DATE '{as_of_date}' - INTERVAL {active_window_days} DAY FROM silver.transactions WHERE customer_id = '{pick_lapsed}'"
+        flags.is_lapsed: "SELECT max(t_dat) <= DATE '{as_of_date}' - INTERVAL {lapsed_window_days} DAY FROM silver.transactions WHERE customer_id = '{pick_lapsed}'"
+        flags.is_new_customer_reportable: "SELECT min(t_dat) >= DATE '{new_customer_start_date}' FROM silver.transactions WHERE customer_id = '{pick_lapsed}'"
+    notes: "INDEPENDENT: a customer whose last purchase is at least the lapsed window old."
+
+  - id: gq_recotools_profile_active_window_boundary_is_exclusive
+    question: Is a customer whose last purchase is exactly the active window old (90 days) NOT active (window is (as_of - N, as_of])?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_edge_active}"}
+    pick: {edge_active: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING max(t_dat) = DATE '{as_of_date}' - INTERVAL {active_window_days} DAY ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {"flags.is_active": false}
+      sql_equals:
+        flags.is_active: "SELECT max(t_dat) > DATE '{as_of_date}' - INTERVAL {active_window_days} DAY FROM silver.transactions WHERE customer_id = '{pick_edge_active}'"
+        purchases.days_since_last_purchase: "SELECT {active_window_days}"
+    notes: "INDEPENDENT sensitivity case: last purchase exactly active_window_days before the as-of date is outside the active window; an off-by-one (>=) would flip the flag."
+
+  - id: gq_recotools_profile_lapsed_window_boundary_is_inclusive
+    question: Is a customer whose last purchase is exactly the lapsed window old (180 days) lapsed (no purchase in the last N days)?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_edge_lapsed}"}
+    pick: {edge_lapsed: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING max(t_dat) = DATE '{as_of_date}' - INTERVAL {lapsed_window_days} DAY ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {"flags.is_lapsed": true}
+      sql_equals:
+        flags.is_lapsed: "SELECT max(t_dat) <= DATE '{as_of_date}' - INTERVAL {lapsed_window_days} DAY FROM silver.transactions WHERE customer_id = '{pick_edge_lapsed}'"
+        purchases.days_since_last_purchase: "SELECT {lapsed_window_days}"
+    notes: "INDEPENDENT sensitivity case: last purchase exactly lapsed_window_days before the as-of date counts as lapsed (<=); a strict < would flip the flag."
+
+  - id: gq_recotools_profile_active_boundary_one_day_inside
+    question: Is a customer whose last purchase is one day inside the active window (89 days) active?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_edge_in}"}
+    pick: {edge_in: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING max(t_dat) = DATE '{as_of_date}' - INTERVAL {active_window_days} DAY + INTERVAL 1 DAY ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {"flags.is_active": true}
+      sql_equals:
+        purchases.days_since_last_purchase: "SELECT {active_window_days} - 1"
+    notes: "INDEPENDENT sensitivity case (other side of the boundary)."
+
+  - id: gq_recotools_profile_preferred_channel_store
+    question: What is the preferred channel of a customer with a store-visit share above the upper band limit?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_store}"}
+    pick: {store: "SELECT customer_id FROM (SELECT customer_id, sum(CASE WHEN sales_channel = 'Store' THEN 1 ELSE 0 END)::DOUBLE / count(*) AS sh FROM (SELECT DISTINCT customer_id, t_dat, sales_channel FROM silver.transactions) GROUP BY 1) WHERE sh > {preferred_channel_both_max} ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {preferred_channel: store}
+      sql_equals:
+        preferred_channel: "SELECT CASE WHEN sh > {preferred_channel_both_max} THEN 'store' WHEN sh < {preferred_channel_both_min} THEN 'online' ELSE 'both' END FROM (SELECT sum(CASE WHEN sales_channel = 'Store' THEN 1 ELSE 0 END)::DOUBLE / count(*) AS sh FROM (SELECT DISTINCT t_dat, sales_channel FROM silver.transactions WHERE customer_id = '{pick_store}'))"
+    notes: "INDEPENDENT: preferred channel from the store-visit share on silver with the band limits from the dbt vars (BR11): store-visit share above the upper band limit."
+
+  - id: gq_recotools_profile_preferred_channel_online
+    question: What is the preferred channel of a customer with a store-visit share below the lower band limit?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_online}"}
+    pick: {online: "SELECT customer_id FROM (SELECT customer_id, sum(CASE WHEN sales_channel = 'Store' THEN 1 ELSE 0 END)::DOUBLE / count(*) AS sh FROM (SELECT DISTINCT customer_id, t_dat, sales_channel FROM silver.transactions) GROUP BY 1) WHERE sh < {preferred_channel_both_min} ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {preferred_channel: online}
+      sql_equals:
+        preferred_channel: "SELECT CASE WHEN sh > {preferred_channel_both_max} THEN 'store' WHEN sh < {preferred_channel_both_min} THEN 'online' ELSE 'both' END FROM (SELECT sum(CASE WHEN sales_channel = 'Store' THEN 1 ELSE 0 END)::DOUBLE / count(*) AS sh FROM (SELECT DISTINCT t_dat, sales_channel FROM silver.transactions WHERE customer_id = '{pick_online}'))"
+    notes: "INDEPENDENT: preferred channel from the store-visit share on silver with the band limits from the dbt vars (BR11): store-visit share below the lower band limit."
+
+  - id: gq_recotools_profile_preferred_channel_both_at_lower_edge
+    question: What is the preferred channel of a customer with a store-visit share exactly at the lower band limit (inclusive)?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_both_at_lower_edge}"}
+    pick: {both_at_lower_edge: "SELECT customer_id FROM (SELECT customer_id, sum(CASE WHEN sales_channel = 'Store' THEN 1 ELSE 0 END)::DOUBLE / count(*) AS sh FROM (SELECT DISTINCT customer_id, t_dat, sales_channel FROM silver.transactions) GROUP BY 1) WHERE sh = {preferred_channel_both_min} ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {preferred_channel: both}
+      sql_equals:
+        preferred_channel: "SELECT CASE WHEN sh > {preferred_channel_both_max} THEN 'store' WHEN sh < {preferred_channel_both_min} THEN 'online' ELSE 'both' END FROM (SELECT sum(CASE WHEN sales_channel = 'Store' THEN 1 ELSE 0 END)::DOUBLE / count(*) AS sh FROM (SELECT DISTINCT t_dat, sales_channel FROM silver.transactions WHERE customer_id = '{pick_both_at_lower_edge}'))"
+    notes: "INDEPENDENT: preferred channel from the store-visit share on silver with the band limits from the dbt vars (BR11): store-visit share exactly at the lower band limit (inclusive)."
+
+  - id: gq_recotools_profile_preferred_channel_both_at_upper_edge
+    question: What is the preferred channel of a customer with a store-visit share exactly at the upper band limit (inclusive)?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_both_at_upper_edge}"}
+    pick: {both_at_upper_edge: "SELECT customer_id FROM (SELECT customer_id, sum(CASE WHEN sales_channel = 'Store' THEN 1 ELSE 0 END)::DOUBLE / count(*) AS sh FROM (SELECT DISTINCT customer_id, t_dat, sales_channel FROM silver.transactions) GROUP BY 1) WHERE sh = {preferred_channel_both_max} ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {preferred_channel: both}
+      sql_equals:
+        preferred_channel: "SELECT CASE WHEN sh > {preferred_channel_both_max} THEN 'store' WHEN sh < {preferred_channel_both_min} THEN 'online' ELSE 'both' END FROM (SELECT sum(CASE WHEN sales_channel = 'Store' THEN 1 ELSE 0 END)::DOUBLE / count(*) AS sh FROM (SELECT DISTINCT t_dat, sales_channel FROM silver.transactions WHERE customer_id = '{pick_both_at_upper_edge}'))"
+    notes: "INDEPENDENT: preferred channel from the store-visit share on silver with the band limits from the dbt vars (BR11): store-visit share exactly at the upper band limit (inclusive)."
+
+  - id: gq_recotools_profile_customer_without_purchases
+    question: What does the profile of a customer who never purchased show?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_nopurchase}"}
+    pick: {nopurchase: "SELECT customer_id FROM silver.customers WHERE customer_id NOT IN (SELECT customer_id FROM silver.transactions) ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      equals: {"purchases.lines": 0, "purchases.visits": 0, "flags.is_active": false, "flags.is_lapsed": false}
+      contains: {notes: "no purchases"}
+      sql_equals:
+        attributes.age_band: "SELECT age_band FROM silver.customers WHERE customer_id = '{pick_nopurchase}'"
+      only_hash_ids: ["{pick_nopurchase}"]
+    notes: "INDEPENDENT: a known customer without transactions has zero counts, both flags false and a note; attributes equal silver.customers."
+  - id: gq_recotools_profile_unknown_customer_refused
+    question: What is the profile of a customer id that does not exist?
+    tool: get_customer_profile
+    args: {customer_id: "0000000000000000000000000000000000000000000000000000000000000000"}
+    expect:
+      raises: "was not found in the warehouse"
+    notes: "No profile is invented for an unknown id."
+  - id: gq_recotools_profile_aggregates_only
+    question: Does the profile expose purchase lines (articles, dates per line)?
+    tool: get_customer_profile
+    args: {customer_id: "{pick_customer}"}
+    pick: {customer: "SELECT customer_id FROM silver.transactions GROUP BY 1 HAVING count(*) >= 10 ORDER BY md5(customer_id) LIMIT 1"}
+    expect:
+      contains: {notes: "Aggregates only (no purchase lines)"}
+      keys: [purchases, channels, flags, attributes]
+      not_contains: {purchases: "article_id", attributes: "article_id"}
+      only_hash_ids: ["{pick_customer}"]
+    notes: "Privacy: aggregates only (no article ids or purchase lines in the answer); no other customer id appears."
+
+  - id: gq_recotools_a10_blend_and_popularity_scores_equal_independent
+    question: Which MAP@12 do the blend and the popularity baseline score in the latest evaluation, as seen by alert A10?
+    tool: list_alerts
+    args: {}
+    expect:
+      equals: {"rules.A10.status": ok}
+      sql_equals:
+        rules.A10.blend_map_at_12: {sql: "WITH <<stack_all>> SELECT map_at_12 FROM seg_m WHERE model = 'blend' AND b = '(All)'", abs: 1.0e-6}
+        rules.A10.popularity_map_at_12: {sql: "WITH <<stack_all>> SELECT map_at_12 FROM seg_m WHERE model = 'popularity' AND b = '(All)'", abs: 1.0e-6}
+        rules.A10.evaluation_period: "SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})'"
+    targets: [sample]
+    notes: "INDEPENDENT: A10 compares the blend's overall MAP@12 with popularity's; both re-derived from silver (stack_all)."
+  - id: gq_recotools_a10_fires_only_when_blend_below_popularity
+    question: Does A10 fire on the sample (the blend scores below the popularity baseline)?
+    tool: list_alerts
+    args: {}
+    expect:
+      sql_equals:
+        rules.A10.fired: "WITH <<stack_all>> SELECT (SELECT map_at_12 FROM seg_m WHERE model = 'blend' AND b = '(All)') < (SELECT map_at_12 FROM seg_m WHERE model = 'popularity' AND b = '(All)')"
+        rules.A10.alerts: "WITH <<stack_all>> SELECT CASE WHEN (SELECT map_at_12 FROM seg_m WHERE model = 'blend' AND b = '(All)') < (SELECT map_at_12 FROM seg_m WHERE model = 'popularity' AND b = '(All)') THEN 1 ELSE 0 END"
+    targets: [sample]
+    notes: "INDEPENDENT: fired = (blend MAP < popularity MAP) and the number of A10 alerts is 1 or 0 accordingly; equal does not fire."
+  - id: gq_recotools_a10_not_fired_on_the_sample
+    question: Is there an A10 alert on the sample warehouse right now?
+    tool: list_alerts
+    args: {}
+    expect:
+      equals: {"rules.A10.fired": false, "rules.A10.alerts": 0}
+      not_contains: {alerts: "recommendation"}
+      sum_vs:
+        - {sum: ["rules.A10.blend_map_at_12"], op: ge, vs: ["rules.A10.popularity_map_at_12"]}
+    targets: [sample]
+    notes: "SAMPLE FACT (synthetic data): the blend (0.0247) beats popularity (0.0231) overall, so A10 does not fire. If the sample or the engine changes this question flags it on purpose; the rule logic itself is proved by gq_recotools_a10_fires_only_when_blend_below_popularity."
+  - id: gq_recotools_a10_evidence_lists_segments_with_lift_below_one
+    question: Which segments does the blend serve worse than popularity (lift below 1), even when A10 does not fire?
+    tool: list_alerts
+    args: {}
+    expect:
+      table:
+        - path: rules.A10.evidence
+          key: {breakdown: breakdown, segment: segment}
+          columns:
+            customers: customers
+            map_at_12: {path: map_at_12, abs: 1.0e-6}
+            lift_vs_popularity_map: {path: lift_vs_popularity_map, abs: 1.0e-4}
+          sql: |
+            WITH <<stack_all>>
+            SELECT m.b AS breakdown, m.v AS segment, m.customers_evaluated AS customers, m.map_at_12,
+                   m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+            FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+            WHERE m.model = 'blend' AND m.b <> '(All)' AND m.map_at_12 / nullif(p.map_at_12, 0) < 1
+      sql_equals:
+        rules.A10.segments_below_popularity: "WITH <<stack_all>> SELECT count(*) FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v WHERE m.model = 'blend' AND m.b <> '(All)' AND m.map_at_12 / nullif(p.map_at_12, 0) < 1"
+        "rules.A10.evidence[0].lift_vs_popularity_map": {sql: "WITH <<stack_all>> SELECT min(m.map_at_12 / nullif(p.map_at_12, 0)) FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v WHERE m.model = 'blend' AND m.b <> '(All)'", abs: 1.0e-4}
+    targets: [sample]
+    notes: "INDEPENDENT: the evidence list equals the segments (age band, activity level, customer type) where the blend's MAP / popularity MAP < 1, recomputed from silver; the first item is the weakest segment (sorted ascending by lift)."
+  - id: gq_recotools_a10_run_matches_latest_evaluation
+    question: Which evaluation run does A10 read?
+    tool: list_alerts
+    args: {}
+    expect:
+      sql_equals:
+        rules.A10.run_id: "SELECT run_id FROM reco.reco_runs WHERE kind = 'evaluation' ORDER BY as_of_date DESC, created_at DESC LIMIT 1"
+    notes: "CONSISTENCY: A10 reads the latest evaluation run recorded in reco.reco_runs."
+  - id: gq_recotools_a10_skipped_while_map_is_draft
+    question: Is A10 skipped in the default (certified-only) mode while MAP@12 is draft?
+    tool: list_alerts
+    args: {require_certified: true}
+    setup: {draft: ["reco.map_at_12"]}
+    expect:
+      equals: {"rules.A10.status": skipped}
+      contains: {"rules.A10.reason": "not certified"}
+    notes: "Gate proof in a TEMP copy of semantic/ with map_at_12 forced to draft; the real status is covered by tests/integration/test_reco_gate.py."

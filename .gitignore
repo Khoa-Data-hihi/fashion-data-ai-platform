@@ -1,0 +1,27 @@
+# Real data and the built warehouse never leave this machine
+warehouse/data/landing/
+warehouse/data/raw/
+warehouse/db/
+*.duckdb
+*.duckdb.wal
+# Generated output
+var/
+logs/runs/
+logs/
+agentic/retros/
+warehouse/dbt/.user.yml
+warehouse/dbt/target/
+warehouse/dbt/logs/
+warehouse/dbt/dbt_packages/
+# Local working notes
+notes/
+# Environment and caches
+.venv*/
+.env
+.claude/settings.local.json
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+node_modules/
+*.egg-info/

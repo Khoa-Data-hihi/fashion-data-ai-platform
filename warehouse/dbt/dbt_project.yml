@@ -1,0 +1,69 @@
+name: fdp
+version: "0.1.0"
+config-version: 2
+profile: fdp
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+# Creates the empty typed reco.* tables if the Python engine has not run yet (see macros/reco_guard.sql).
+on-run-start:
+  - "{{ ensure_reco_sources() }}"
+
+clean-targets: ["target", "dbt_packages"]
+
+models:
+  fdp:
+    silver:
+      +schema: silver
+      +materialized: table
+      +tags: [silver]
+    gold:
+      +schema: gold
+      +materialized: table
+      +tags: [gold]
+      marts:
+        sales:
+          +tags: [sales]
+        customer:
+          +tags: [customer]
+        product:
+          +tags: [product]
+        reco:
+          +tags: [reco]
+
+# Values mirror semantic/business_rules.yml (the single source of truth). Do not edit one without the other.
+vars:
+  external_root: null          # optional override of the Parquet folder (see models/silver/hm/_hm__sources.yml)
+  data_start_date: '2018-09-20'  # first day of the data (frozen source); start of the dim_date spine and of LTD
+  as_of_date: '2020-09-22'     # BR06 — see semantic/business_rules.yml (frozen clock)
+  week_start: 'monday'         # BR06 — see semantic/business_rules.yml
+  active_window_days: 90       # BR02 — see semantic/business_rules.yml
+  # BR03: new customers are reported from 2019-03-01 (month granularity); warm-up of about 5.5-6 months after the data start.
+  # test assert_br03_warmup_vars_consistent keeps new_customer_start_date within [start + (warmup_months-1), start + warmup_months + 1] months.
+  new_customer_start_date: '2019-03-01'  # BR03 — see semantic/business_rules.yml
+  warmup_months: 6             # BR03 — see semantic/business_rules.yml
+  launch_warmup_weeks: 8       # BR08 — see semantic/business_rules.yml
+  lapsed_window_days: 180      # BR09 — see semantic/business_rules.yml
+  min_visits_for_repeat: 2     # BR10 — see semantic/business_rules.yml
+  # Not yet in semantic/business_rules.yml (proposed for the semantic-steward): definitions of the customer and product marts.
+  preferred_channel_both_min: 0.4   # customer.preferred_channel: store-visit share in [min, max] -> 'both'
+  preferred_channel_both_max: 0.6
+  top_articles_share: 0.01          # product.top1pct_*: the top 1% of articles by sales (ceil, at least 1 per row)
+  sales_channel_map: {1: Store, 2: Online}   # BR05 — see semantic/business_rules.yml
+  # BR07 — see semantic/business_rules.yml (min inclusive, max inclusive; null age -> 'Unknown')
+  age_bands:
+    - {label: '<25',   min: 0,  max: 24}
+    - {label: '25-34', min: 25, max: 34}
+    - {label: '35-44', min: 35, max: 44}
+    - {label: '45-54', min: 45, max: 54}
+    - {label: '55+',   min: 55, max: 200}
+    - {label: 'Unknown', min: null, max: null}
+
+seeds:
+  fdp:
+    ref:
+      +schema: silver
+      +tags: [silver, ref, sales]   # sales: so that -s +tag:sales also builds the seeds its relationship tests need

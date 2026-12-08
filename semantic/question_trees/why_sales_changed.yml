@@ -1,0 +1,19 @@
+# Question: Why did sales (gross, price index) change between two periods?
+# Data limits: sales is gross, in price index, not currency and not net of discounts (BR01).
+# Visit = customer x day x channel (BR04), so items_per_visit is an approximation.
+# Channel split assumes 1=Store, 2=Online (BR05) pending Phase 0 confirmation.
+# No region branch (hashed postal code). Descriptive only, not causal.
+id: why_sales_changed
+question: Why did sales change between two periods?
+root_metric: sales
+decompose:   # sales = active_customers x visits_per_customer x items_per_visit x avg_item_price
+  - active_customers
+  - visits_per_customer
+  - items_per_visit
+  - avg_item_price
+branches:
+  - {by: sales_channel, question: "Did the change come from stores or online?"}
+  - {by: index_group,   question: "Which index group drove it?"}
+  - {by: garment_group, question: "Which garment group within it?"}
+  - {by: age_band,      question: "Which customer age band?"}
+stop_when: a branch explains at least 80% of the change, or depth reaches 3

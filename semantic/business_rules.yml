@@ -1,0 +1,134 @@
+# Business rules register ("business notebook"), docs/design.md section 7.6.
+# One entry per company-specific choice that cannot be guessed from the data.
+#
+# Entry format:
+#   id          BRnn, never reused
+#   name        short name
+#   rule        one sentence a business user would agree with
+#   value       mapping holding the rule's parameters (mirrored by the dbt var in enforced_by)
+#   why         reason, including data limitations
+#   used_by     metric ids that depend on the rule
+#   enforced_by {dbt_var: <var in warehouse/dbt/dbt_project.yml or null>, test: <test in warehouse/dbt/tests/, written in Phase 2>}
+#   status      proposed | approved
+# Optional: assumptions, confirmed (false = value is assumed, to be verified), confirm_with.
+#
+# Change policy: values live ONLY here and reach SQL through dbt vars (--check compares them).
+# A rule moves proposed -> approved only through a docs/design.md section 17 decision-log row.
+# Changing an approved rule also needs a change-log line in each affected docs/domains/<d>.md.
+# All values are price index / counts / dates; never currency.
+
+rules:
+  - id: BR01
+    name: Sales definition
+    rule: Sales is gross sales in price index; net sales is not available and every answer about sales states this.
+    value: {measure: gross_sales_price_index, net_sales_available: false}
+    why: No discount or return fields exist in the data (data limitation).
+    used_by: [sales, sales_per_customer, avg_item_price, online_sales, online_share, launch_week_sales]
+    enforced_by: {dbt_var: null, test: assert_br01_no_net_sales_fields}
+    status: approved
+
+  - id: BR02
+    name: Active customer window
+    rule: Active in a period means at least one purchase in that period; rolling active means a purchase in the last N days before the period end.
+    value: {days: 90}
+    why: Fashion purchase cycle; 30 days is too short for most customers.
+    used_by: [active_customers, active_customers_90d, repeat_rate, sales_per_customer, new_share, returning_share, omnichannel_share]
+    enforced_by: {dbt_var: active_window_days, test: assert_br02_active_window}
+    status: approved
+
+  - id: BR03
+    name: New customer
+    rule: A new customer is one whose first purchase seen in the data falls in the period; new customers are reported only from the start date, after a warm-up.
+    value: {start_date: "2019-03-01", warmup_months: 6}
+    why: The data starts on 2018-09-20, so early "new" customers are mostly existing ones.
+    assumptions: Data starts 2018-09-20, so the earliest "new" customers are mostly existing customers; the warm-up (about 5.5-6 months, because reporting starts at the 2019-03-01 month boundary) reduces but does not remove this bias.
+    used_by: [new_customers, new_customers_unreported, returning_customers, new_share, returning_share]
+    enforced_by: {dbt_var: new_customer_start_date, test: assert_br03_new_customer_warmup}
+    # warmup_months=6 is carried by the dbt var warmup_months; test assert_br03_warmup_vars_consistent keeps it within +/-1 month of start_date
+    status: approved
+
+  - id: BR04
+    name: Visit
+    rule: A visit is one customer on one day in one channel.
+    value: {grain: [customer_id, t_dat, sales_channel]}
+    why: No basket or receipt id exists in the data.
+    used_by: [visits, items_per_visit, repeat_customers, repeat_rate]
+    enforced_by: {dbt_var: null, test: assert_br04_visit_grain}
+    status: approved
+
+  - id: BR05
+    name: Channel mapping
+    rule: sales_channel_id 1 is Store and 2 is Online.
+    value: {1: Store, 2: Online}
+    why: Undocumented in the source; the mapping is assumed until profiling confirms it.
+    confirmed: false
+    confirm_with: "Profile the real data (docs/data-discovery.md): hypothesis to test, if one channel drops sharply in spring 2020 while the other does not, the channel that drops is the store channel"
+    used_by: [online_sales, online_share, store_sales, store_share, sales, visits, omnichannel_customers, store_only_customers, online_only_customers, omnichannel_share]
+    enforced_by: {dbt_var: sales_channel_map, test: assert_br05_channel_mapping}
+    status: approved
+
+  - id: BR06
+    name: Week
+    rule: Weeks are ISO weeks starting on Monday; incomplete weeks are flagged is_partial.
+    value: {week_start: monday, partial_flag: is_partial}
+    why: Decided 2026-12-07; as_of_date is the frozen clock 2020-09-22.
+    used_by: [sales, units, visits, launch_week_sales]
+    enforced_by: {dbt_var: week_start, test: assert_br06_iso_week}
+    # as_of_date='2020-09-22' is carried by the dbt var as_of_date
+    status: approved
+
+  - id: BR07
+    name: Age bands
+    rule: Customers are grouped into the bands under 25, 25-34, 35-44, 45-54, 55+ and Unknown (null age).
+    value: {bands: ["<25", "25-34", "35-44", "45-54", "55+", "Unknown"]}
+    why: Readable segments; nulls stay visible instead of being dropped.
+    used_by: [active_customers, sales_per_customer, repeat_rate, map_at_12, recall_at_12]
+    enforced_by: {dbt_var: age_bands, test: assert_br07_age_bands}
+    status: approved
+
+  - id: BR08
+    name: Article launch date
+    rule: An article's launch date is its first sale date in the data; articles first seen in the first N weeks are launch-censored and excluded from new_articles and the product lifecycle table.
+    value: {warmup_weeks: 8}
+    why: Those articles were probably launched before the data starts.
+    used_by: [new_articles, launch_week_sales]
+    enforced_by: {dbt_var: launch_warmup_weeks, test: assert_br08_launch_warmup}
+    status: approved
+
+  - id: BR09
+    name: Lapsed customer
+    rule: A lapsed customer has made no purchase in the last N days.
+    value: {days: 180}
+    why: Used for retention and churn views.
+    used_by: [lapsed_customers]
+    enforced_by: {dbt_var: lapsed_window_days, test: assert_br09_lapsed_window}
+    status: approved
+
+  - id: BR10
+    name: Repeat rate
+    rule: Repeat rate is the share of active customers with at least 2 visits in the period.
+    value: {min_visits: 2}
+    why: Defined on visits (BR04), not on rows.
+    used_by: [repeat_customers, repeat_rate]
+    enforced_by: {dbt_var: min_visits_for_repeat, test: assert_br10_repeat_rate}
+    status: approved
+
+  - id: BR11
+    name: Preferred channel
+    rule: A customer's preferred channel is store when more than 60% of the customer's visits (whole history) are in store, online when fewer than 40%, and both when the store share is 40% to 60% inclusive.
+    value: {both_min: 0.4, both_max: 0.6}
+    why: Gives a stable, readable channel segment; thresholds are a project choice, not from the source. Looks at the whole history, so it is a static trait and not "as of" a period. Depends on the assumed channel mapping (BR05).
+    assumptions: Visits (BR04) are counted over the whole data; store share = store visits / (store + online visits). The 0.4 / 0.6 band is a judgement call, to be confirmed with the business.
+    used_by: [active_customers, new_customers, returning_customers]
+    enforced_by: {dbt_var: preferred_channel_both_min, test: assert_customer_preferred_channel}
+    # the upper threshold is carried by the dbt var preferred_channel_both_max
+    status: approved   # approved by the user 2026-12-08
+
+  - id: BR12
+    name: Top-article share
+    rule: The top articles of a period are the best-selling 1% of the articles sold in that period (at least one), ranked by sales with ties broken by article id.
+    value: {share: 0.01}
+    why: Measures how concentrated sales are on few articles. Rank-based per period and grid row, so it is never additive; descriptive only because there is no stock or margin data.
+    used_by: [top1pct_sales, top1pct_articles, top1pct_concentration]
+    enforced_by: {dbt_var: top_articles_share, test: assert_product_top1pct}
+    status: approved   # approved by the user 2026-12-08

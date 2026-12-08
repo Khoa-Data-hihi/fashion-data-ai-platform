@@ -1,0 +1,20 @@
+version: 2
+
+# Parquet location by target (relative to the working directory = repo root):
+#   sample -> warehouse/data/sample/<name>.parquet      full -> warehouse/data/raw/hm/<name>.parquet
+#   scale -> warehouse/db/_scale_data/<name>.parquet (synthetic, git-ignored)
+# Override with: --vars '{external_root: some/dir}'  (expects <dir>/<name>.parquet)
+# dbt-duckdb creates a view per source (schema `hm`) at the start of the run from meta.external_location.
+sources:
+  - name: hm
+    description: H&M Personalized Fashion Recommendations, bronze Parquet files (frozen, never modified).
+    tables:
+      - name: transactions
+        meta:
+          external_location: "read_parquet('{{ var('external_root') if var('external_root') else ('warehouse/data/sample' if target.name == 'sample' else ('warehouse/db/_scale_data' if target.name == 'scale' else 'warehouse/data/raw/hm')) }}/transactions.parquet')"
+      - name: customers
+        meta:
+          external_location: "read_parquet('{{ var('external_root') if var('external_root') else ('warehouse/data/sample' if target.name == 'sample' else ('warehouse/db/_scale_data' if target.name == 'scale' else 'warehouse/data/raw/hm')) }}/customers.parquet')"
+      - name: articles
+        meta:
+          external_location: "read_parquet('{{ var('external_root') if var('external_root') else ('warehouse/data/sample' if target.name == 'sample' else ('warehouse/db/_scale_data' if target.name == 'scale' else 'warehouse/data/raw/hm')) }}/articles.parquet')"

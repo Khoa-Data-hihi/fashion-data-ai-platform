@@ -1,0 +1,15 @@
+# Question: Where does a recommendation model underperform the popularity baseline within one evaluation run?
+# This is a SINGLE-RUN segmentation, not a period comparison: the reco domain has no calendar periods (periods are
+# evaluation runs of the validation window 2020-09-16..2020-09-22), so there is no 'previous period' to compare with.
+# Read the rows of one run with breakdown = <dimension> and compare segments (lift_vs_popularity_map below 1 = worse
+# than popularity). Segments of different models or dimensions are never summed. Results on the SYNTHETIC sample
+# validate tooling only. Descriptive: no causal data (no clicks, impressions or campaigns).
+id: where_reco_underperforms
+question: "Where does the recommendation model underperform the popularity baseline within one evaluation run?"
+root_metric: lift_vs_popularity_map
+decompose: []
+branches:
+  - {by: age_band,       question: "Which age band has the lowest lift vs popularity?"}
+  - {by: activity_level, question: "Which activity level (new, lapsed, active_light, active_frequent) has the lowest lift?"}
+  - {by: customer_type,  question: "Is the lift lower for new customers (no history) than for existing customers?"}
+stop_when: "a segment has a lift below 1 (worse than popularity) and holds at least 20% of the evaluated customers, or depth reaches 2"

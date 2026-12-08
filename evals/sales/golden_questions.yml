@@ -1,0 +1,1230 @@
+# Golden questions for domain `sales` (format: evals/README.md).
+# check_sql reads the SILVER tables only (silver.transactions, silver.customers,
+# silver.articles), never the marts or facts. Expected values are computed at test time; nothing is stored here.
+# Generated once from a template and then maintained by hand; ids are stable (gq_<metric|family>_<scenario>).
+# Closure window = ISO weeks 2020-W12..W20 (2020-03-16..2020-06-01).
+questions:
+  - id: gq_sales_ltd_total
+    question: "What is sales for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["sales"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        sum(t.price) as sales
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_sales_week_pre_total
+    question: "What is sales for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["sales"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        sum(t.price) as sales
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_sales_week_closure_total
+    question: "What is sales for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["sales"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        sum(t.price) as sales
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_sales_month_total
+    question: "What is sales for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["sales"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        sum(t.price) as sales
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_units_ltd_total
+    question: "What is units for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["units"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        count(*) as units
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_units_week_pre_total
+    question: "What is units for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["units"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(*) as units
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_units_week_closure_total
+    question: "What is units for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["units"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(*) as units
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_units_month_total
+    question: "What is units for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["units"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        count(*) as units
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_visits_ltd_total
+    question: "What is visits for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["visits"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_visits_week_pre_total
+    question: "What is visits for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["visits"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_visits_week_closure_total
+    question: "What is visits for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["visits"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_visits_month_total
+    question: "What is visits for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["visits"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_active_customers_ltd_total
+    question: "What is active_customers for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_active_customers_week_pre_total
+    question: "What is active_customers for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_active_customers_week_closure_total
+    question: "What is active_customers for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_active_customers_month_total
+    question: "What is active_customers for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_online_sales_ltd_total
+    question: "What is online_sales for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["online_sales"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_online_sales_week_pre_total
+    question: "What is online_sales for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["online_sales"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_online_sales_week_closure_total
+    question: "What is online_sales for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["online_sales"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_online_sales_month_total
+    question: "What is online_sales for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["online_sales"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_store_sales_ltd_total
+    question: "What is store_sales for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["store_sales"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_store_sales_week_pre_total
+    question: "What is store_sales for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["store_sales"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_store_sales_week_closure_total
+    question: "What is store_sales for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["store_sales"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_store_sales_month_total
+    question: "What is store_sales for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["store_sales"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_avg_item_price_ltd_total
+    question: "What is avg_item_price for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_avg_item_price_week_pre_total
+    question: "What is avg_item_price for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_avg_item_price_week_closure_total
+    question: "What is avg_item_price for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_avg_item_price_month_total
+    question: "What is avg_item_price for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_items_per_visit_ltd_total
+    question: "What is items_per_visit for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["items_per_visit"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_items_per_visit_week_pre_total
+    question: "What is items_per_visit for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["items_per_visit"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_items_per_visit_week_closure_total
+    question: "What is items_per_visit for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["items_per_visit"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_items_per_visit_month_total
+    question: "What is items_per_visit for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["items_per_visit"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_visits_per_customer_ltd_total
+    question: "What is visits_per_customer for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["visits_per_customer"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_visits_per_customer_week_pre_total
+    question: "What is visits_per_customer for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["visits_per_customer"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_visits_per_customer_week_closure_total
+    question: "What is visits_per_customer for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["visits_per_customer"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_visits_per_customer_month_total
+    question: "What is visits_per_customer for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["visits_per_customer"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_sales_per_customer_ltd_total
+    question: "What is sales_per_customer for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["sales_per_customer"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_sales_per_customer_week_pre_total
+    question: "What is sales_per_customer for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["sales_per_customer"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_sales_per_customer_week_closure_total
+    question: "What is sales_per_customer for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["sales_per_customer"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_sales_per_customer_month_total
+    question: "What is sales_per_customer for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["sales_per_customer"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts. Money is a price index."
+  - id: gq_online_share_ltd_total
+    question: "What is online_share for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["online_share"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_online_share_week_pre_total
+    question: "What is online_share for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["online_share"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_online_share_week_closure_total
+    question: "What is online_share for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["online_share"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_online_share_month_total
+    question: "What is online_share for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["online_share"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_store_share_ltd_total
+    question: "What is store_share for LTD, whole data (2018-09-20 to as_of_date)? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["store_share"], "period_type": "ltd", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_store_share_week_pre_total
+    question: "What is store_share for ISO week 2020-W10 (2020-03-02..03-08), before the COVID closure window? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["store_share"], "period_type": "week", "domain": "sales", "periods": ["2020-W10"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-03-02'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_store_share_week_closure_total
+    question: "What is store_share for ISO week 2020-W16 (2020-04-13..04-19), inside the closure window 2020-W12..W20? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["store_share"], "period_type": "week", "domain": "sales", "periods": ["2020-W16"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_store_share_month_total
+    question: "What is store_share for month 2020-04? (total row)"
+    tool: query_metrics
+    args: {"metrics": ["store_share"], "period_type": "month", "domain": "sales", "periods": ["2020-04"]}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, '(All)' as value,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Total row '(All)' recomputed from silver; independent of the marts."
+  - id: gq_additive_by_sales_channel_ltd
+    question: "sales, units, online_sales, store_sales by sales_channel, LTD"
+    tool: query_metrics
+    args: {"metrics": ["sales", "units", "online_sales", "store_sales"], "period_type": "ltd", "breakdown": "sales_channel", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, t.sales_channel as value,
+        sum(t.price) as sales,
+        count(*) as units,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_additive_by_index_group_ltd
+    question: "sales, units, online_sales, store_sales by index_group, LTD"
+    tool: query_metrics
+    args: {"metrics": ["sales", "units", "online_sales", "store_sales"], "period_type": "ltd", "breakdown": "index_group", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(a.index_group_name, '(unknown)') as value,
+        sum(t.price) as sales,
+        count(*) as units,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_additive_by_age_band_ltd
+    question: "sales, units, online_sales, store_sales by age_band, LTD"
+    tool: query_metrics
+    args: {"metrics": ["sales", "units", "online_sales", "store_sales"], "period_type": "ltd", "breakdown": "age_band", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(c.age_band, 'Unknown') as value,
+        sum(t.price) as sales,
+        count(*) as units,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_additive_by_club_member_status_ltd
+    question: "sales, units, online_sales, store_sales by club_member_status, LTD"
+    tool: query_metrics
+    args: {"metrics": ["sales", "units", "online_sales", "store_sales"], "period_type": "ltd", "breakdown": "club_member_status", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(c.club_member_status, '(unknown)') as value,
+        sum(t.price) as sales,
+        count(*) as units,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_distinct_by_sales_channel_ltd
+    question: "visits, active_customers by sales_channel, LTD"
+    tool: query_metrics
+    args: {"metrics": ["visits", "active_customers"], "period_type": "ltd", "breakdown": "sales_channel", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, t.sales_channel as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_distinct_by_index_group_ltd
+    question: "visits, active_customers by index_group, LTD"
+    tool: query_metrics
+    args: {"metrics": ["visits", "active_customers"], "period_type": "ltd", "breakdown": "index_group", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(a.index_group_name, '(unknown)') as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed."
+  - id: gq_distinct_by_age_band_ltd
+    question: "visits, active_customers by age_band, LTD"
+    tool: query_metrics
+    args: {"metrics": ["visits", "active_customers"], "period_type": "ltd", "breakdown": "age_band", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(c.age_band, 'Unknown') as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed."
+  - id: gq_distinct_by_club_member_status_ltd
+    question: "visits, active_customers by club_member_status, LTD"
+    tool: query_metrics
+    args: {"metrics": ["visits", "active_customers"], "period_type": "ltd", "breakdown": "club_member_status", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(c.club_member_status, '(unknown)') as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed."
+  - id: gq_ratios_by_sales_channel_ltd
+    question: "avg_item_price, items_per_visit, visits_per_customer, sales_per_customer, online_share, store_share by sales_channel, LTD"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price", "items_per_visit", "visits_per_customer", "sales_per_customer", "online_share", "store_share"], "period_type": "ltd", "breakdown": "sales_channel", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, t.sales_channel as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_ratios_by_index_group_ltd
+    question: "avg_item_price, items_per_visit, visits_per_customer, sales_per_customer, online_share, store_share by index_group, LTD"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price", "items_per_visit", "visits_per_customer", "sales_per_customer", "online_share", "store_share"], "period_type": "ltd", "breakdown": "index_group", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(a.index_group_name, '(unknown)') as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_ratios_by_age_band_ltd
+    question: "avg_item_price, items_per_visit, visits_per_customer, sales_per_customer, online_share, store_share by age_band, LTD"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price", "items_per_visit", "visits_per_customer", "sales_per_customer", "online_share", "store_share"], "period_type": "ltd", "breakdown": "age_band", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(c.age_band, 'Unknown') as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_ratios_by_club_member_status_ltd
+    question: "avg_item_price, items_per_visit, visits_per_customer, sales_per_customer, online_share, store_share by club_member_status, LTD"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price", "items_per_visit", "visits_per_customer", "sales_per_customer", "online_share", "store_share"], "period_type": "ltd", "breakdown": "club_member_status", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, coalesce(c.club_member_status, '(unknown)') as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Each row independent; rows are never summed. Channel is involved: BR05 caveat must appear in notes."
+  - id: gq_additive_by_sales_channel_week_closure
+    question: "sales, units, online_sales, store_sales by channel in closure week 2020-W16"
+    tool: query_metrics
+    args: {"metrics": ["sales", "units", "online_sales", "store_sales"], "period_type": "week", "periods": ["2020-W16"], "breakdown": "sales_channel", "domain": "sales"}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, t.sales_channel as value,
+        sum(t.price) as sales,
+        count(*) as units,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) as online_sales,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) as store_sales
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Store collapses in the closure window if BR05 mapping holds."
+  - id: gq_distinct_by_sales_channel_week_closure
+    question: "visits, active_customers by channel in closure week 2020-W16"
+    tool: query_metrics
+    args: {"metrics": ["visits", "active_customers"], "period_type": "week", "periods": ["2020-W16"], "breakdown": "sales_channel", "domain": "sales"}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, t.sales_channel as value,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Store collapses in the closure window if BR05 mapping holds."
+  - id: gq_ratios_by_sales_channel_week_closure
+    question: "avg_item_price, items_per_visit, visits_per_customer, sales_per_customer, online_share, store_share by channel in closure week 2020-W16"
+    tool: query_metrics
+    args: {"metrics": ["avg_item_price", "items_per_visit", "visits_per_customer", "sales_per_customer", "online_share", "store_share"], "period_type": "week", "periods": ["2020-W16"], "breakdown": "sales_channel", "domain": "sales"}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, t.sales_channel as value,
+        sum(t.price) / nullif(count(*), 0) as avg_item_price,
+        count(*) / nullif(count(distinct (t.customer_id, t.t_dat, t.sales_channel)), 0) as items_per_visit,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) / nullif(count(distinct t.customer_id), 0) as visits_per_customer,
+        sum(t.price) / nullif(count(distinct t.customer_id), 0) as sales_per_customer,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Online'), 0) / nullif(sum(t.price), 0) as online_share,
+        coalesce(sum(t.price) filter (where t.sales_channel = 'Store'), 0) / nullif(sum(t.price), 0) as store_share
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where date_trunc('week', t.t_dat) = date '2020-04-13'
+      group by 1, 2
+    expect:
+      contains: {notes: CAVEAT BR05}
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Store collapses in the closure window if BR05 mapping holds."
+  - id: gq_distinct_by_age_band_month_2020_04
+    question: "active_customers and visits by age band, month 2020-04"
+    tool: query_metrics
+    args: {"metrics": ["active_customers", "visits"], "period_type": "month", "periods": ["2020-04"], "breakdown": "age_band", "domain": "sales"}
+    check_sql: |
+      select strftime(t.t_dat, '%Y-%m') as period, coalesce(c.age_band, 'Unknown') as value,
+        count(distinct t.customer_id) as active_customers,
+        count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as visits
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where strftime(t.t_dat, '%Y-%m') = '2020-04'
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+  - id: gq_active_customers_non_additive_channel
+    question: "Is the active_customers total smaller than the sum of the channel rows (LTD)?"
+    tool: query_metrics
+    args: {"metrics": ["active_customers"], "period_type": "ltd", "breakdown": "sales_channel", "domain": "sales"}
+    check_sql: |
+      select 'LTD' as period, t.sales_channel as value,
+        count(distinct t.customer_id) as active_customers
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      group by 1, 2
+    non_additive:
+      total_sql: |
+        select 'LTD' as period, '(All)' as value,
+          count(distinct t.customer_id) as active_customers
+        from silver.transactions t
+        group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "Customers who buy in both channels are counted in each channel row, so '(All)' < sum of rows; the total comes from a separate call without breakdown."
+  - id: gq_trend_week_by_channel
+    question: "Weekly sales and units by channel, 2020-03-02..2020-04-26"
+    tool: query_daily
+    args: {"metrics": ["sales", "units"], "start_date": "2020-03-02", "end_date": "2020-04-26", "grain": "week", "domain": "sales", "group_by": ["sales_channel"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%Y-%m-%d') as period_start,
+        t.sales_channel as sales_channel,
+        sum(t.price) as sales,
+        count(*) as units
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-02' and date '2020-04-26'
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "ISO weeks via date_trunc('week'); range aligned to whole weeks so no partial buckets."
+  - id: gq_trend_month_by_age_band
+    question: "Monthly sales and units by age band, 2020-01..2020-06"
+    tool: query_daily
+    args: {"metrics": ["sales", "units"], "start_date": "2020-01-01", "end_date": "2020-06-30", "grain": "month", "domain": "sales", "group_by": ["age_band"]}
+    check_sql: |
+      select strftime(date_trunc('month', t.t_dat), '%Y-%m-%d') as period_start,
+        coalesce(c.age_band, 'Unknown') as age_band,
+        sum(t.price) as sales,
+        count(*) as units
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-01-01' and date '2020-06-30'
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+  - id: gq_trend_month_by_index_group
+    question: "Monthly sales, units and lines by index group, 2020-01..2020-06"
+    tool: query_daily
+    args: {"metrics": ["sales", "units", "lines"], "start_date": "2020-01-01", "end_date": "2020-06-30", "grain": "month", "domain": "sales", "group_by": ["index_group"]}
+    check_sql: |
+      select strftime(date_trunc('month', t.t_dat), '%Y-%m-%d') as period_start,
+        coalesce(a.index_group_name, '(unknown)') as index_group,
+        sum(t.price) as sales,
+        count(*) as units,
+        count(*) as lines
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-01-01' and date '2020-06-30'
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+  - id: gq_trend_week_by_club_status
+    question: "Weekly sales by club member status, 2020-03-02..2020-04-26"
+    tool: query_daily
+    args: {"metrics": ["sales"], "start_date": "2020-03-02", "end_date": "2020-04-26", "grain": "week", "domain": "sales", "group_by": ["club_member_status"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%Y-%m-%d') as period_start,
+        coalesce(c.club_member_status, '(unknown)') as club_member_status,
+        sum(t.price) as sales
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-02' and date '2020-04-26'
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+  - id: gq_lines_ltd_total
+    question: "Lines per month over the whole data (month grain; LTD as a trend)"
+    tool: query_daily
+    args: {"metrics": ["lines"], "start_date": "2018-09-20", "end_date": "2020-09-22", "grain": "month", "domain": "sales"}
+    check_sql: |
+      select strftime(date_trunc('month', t.t_dat), '%Y-%m-%d') as period_start,
+        count(*) as lines
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2018-09-20' and date '2020-09-22'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+    notes: "lines is daily-mart only; month buckets over the whole data range."
+  - id: gq_lines_week_pre_total
+    question: "Lines in ISO week 2020-W10"
+    tool: query_daily
+    args: {"metrics": ["lines"], "start_date": "2020-03-02", "end_date": "2020-03-08", "grain": "week", "domain": "sales"}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%Y-%m-%d') as period_start,
+        count(*) as lines
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-02' and date '2020-03-08'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+  - id: gq_lines_week_closure_total
+    question: "Lines in ISO week 2020-W16 (closure window)"
+    tool: query_daily
+    args: {"metrics": ["lines"], "start_date": "2020-04-13", "end_date": "2020-04-19", "grain": "week", "domain": "sales"}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%Y-%m-%d') as period_start,
+        count(*) as lines
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-04-13' and date '2020-04-19'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+  - id: gq_lines_month_total
+    question: "Lines in month 2020-04"
+    tool: query_daily
+    args: {"metrics": ["lines"], "start_date": "2020-04-01", "end_date": "2020-04-30", "grain": "month", "domain": "sales"}
+    check_sql: |
+      select strftime(date_trunc('month', t.t_dat), '%Y-%m-%d') as period_start,
+        count(*) as lines
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-04-01' and date '2020-04-30'
+      group by 1
+    tolerance: 1e-09
+    targets: [sample, full]
+  - id: gq_lines_by_channel_week
+    question: "Lines by channel per week, 2020-03-02..2020-04-26"
+    tool: query_daily
+    args: {"metrics": ["lines"], "start_date": "2020-03-02", "end_date": "2020-04-26", "grain": "week", "domain": "sales", "group_by": ["sales_channel"]}
+    check_sql: |
+      select strftime(date_trunc('week', t.t_dat), '%Y-%m-%d') as period_start,
+        t.sales_channel as sales_channel,
+        count(*) as lines
+      from silver.transactions t
+      left join silver.customers c on c.customer_id = t.customer_id
+      left join silver.articles a on a.article_id = t.article_id
+      where t.t_dat between date '2020-03-02' and date '2020-04-26'
+      group by 1, 2
+    tolerance: 1e-09
+    targets: [sample, full]
+  - id: gq_explain_sales
+    question: "How is sales defined?"
+    tool: explain_metric
+    args: {"metric": "sales", "domain": "sales"}
+    expect:
+      keys: [metric, label, status, unit, additivity, formula, description, depends_on, rules, caveats, available_in]
+      equals: {metric: sales, unit: price index, additivity: additive}
+      any:
+      - path: rules
+        match: {id: BR01}
+      contains: {description: Net sales is not available}
+    targets: [sample, full]
+    notes: "Shape + facts: price index, gross, BR01."
+  - id: gq_explain_online_share
+    question: "How is online_share defined and what is uncertain about it?"
+    tool: explain_metric
+    args: {"metric": "online_share", "domain": "sales"}
+    expect:
+      keys: [metric, formula, components, percent, rules, caveats]
+      equals:
+        metric: online_share
+        components: [online_sales, sales]
+        percent: true
+        additivity: ratio
+      any:
+      - path: rules
+        match: {id: BR05, confirmed: false}
+      contains: {caveats: BR05 is assumed}
+    targets: [sample, full]
+    notes: "BR05 confirmed: false and the caveat text must surface."
+  - id: gq_explain_active_customers
+    question: "Can active_customers be summed across segments?"
+    tool: explain_metric
+    args: {"metric": "active_customers", "domain": "sales"}
+    expect:
+      keys: [metric, additivity, caveats, rules]
+      equals: {additivity: non_additive}
+      contains: {caveats: Non-additive}
+      any:
+      - path: rules
+        match: {id: BR02}
+    targets: [sample, full]
+  - id: gq_explain_lines
+    question: "Where can lines be queried?"
+    tool: explain_metric
+    args: {"metric": "lines", "domain": "sales"}
+    expect:
+      equals:
+        available_in: [query_daily]
+      contains: {caveats: daily mart}
+    targets: [sample, full]
+  - id: gq_explain_unknown_metric_refused
+    question: "A metric that does not exist is refused with the valid list"
+    tool: explain_metric
+    args: {"metric": "net_sales", "domain": "sales"}
+    expect:
+      {raises: Unknown metric}
+    targets: [sample, full]
+    notes: "BR01: net sales is not available; the refusal lists the available metrics."
+  - id: gq_describe_column_price
+    question: "What does silver.transactions.price mean?"
+    tool: describe_column
+    args: {"table": "silver.transactions", "column": "price"}
+    expect:
+      keys: [table, column, definition, type, used_by_metrics, used_by_dimensions, notes]
+      equals: {table: silver.transactions, column: price}
+      any:
+      - path: used_by_metrics
+        match: {metric: sales}
+      contains: {definition: Not real currency}
+    targets: [sample, full]
+  - id: gq_describe_column_sales_channel
+    question: "What does silver.transactions.sales_channel mean and which metrics use it?"
+    tool: describe_column
+    args: {"table": "silver.transactions", "column": "sales_channel"}
+    expect:
+      keys: [definition, used_by_metrics, used_by_dimensions]
+      any:
+      - path: used_by_metrics
+        match: {metric: online_sales}
+      - path: used_by_dimensions
+        match: {dimension: sales_channel}
+    targets: [sample, full]
+  - id: gq_business_rules_br05
+    question: "What is the channel mapping rule and is it confirmed?"
+    tool: get_business_rules
+    args: {"topic": "BR05"}
+    expect:
+      keys: [rules, row_count, notes]
+      equals: {row_count: 2, 'rules[0].id': BR05, 'rules[0].confirmed': false, 'rules[1].id': BR11}   # BR11 (preferred channel) also names BR05
+      contains: {notes: BR05 is assumed}
+      any:
+      - path: rules
+        match: {id: BR05}
+    targets: [sample, full]
+  - id: gq_business_rules_all
+    question: "List all business rules"
+    tool: get_business_rules
+    args: {}
+    expect:
+      keys: [rules, row_count, notes]
+      equals: {row_count: 12}          # BR01..BR12 (BR11, BR12 added in phase 4)
+      any:
+      - path: rules
+        match: {id: BR06, status: approved}
+    targets: [sample, full]
+  - id: gq_data_status_shape
+    question: "How fresh is the data?"
+    tool: get_data_status
+    args: {"domain": "sales"}
+    expect:
+      keys: [data, data_through, metric_status_counts, notes, target]
+      equals: {data_through: '2020-09-22'}
+      contains: {notes: frozen}
+      sql_equals: {'data[source=transactions].row_count': select count(*) from silver.transactions, 'data[source=customers].row_count': select count(*) from silver.customers, 'data[source=articles].row_count': select count(*) from silver.articles}
+    targets: [sample, full]
+  - id: gq_list_periods_weeks
+    question: "Which weeks exist and are any partial?"
+    tool: list_periods
+    args: {"domain": "sales", "period_type": "week"}
+    expect:
+      keys: [data, data_through]
+      any:
+      - path: data
+        match: {period: 2020-W16, period_start: '2020-04-13'}
+      sql_equals: {row_count: 'select count(distinct date_trunc(''week'', t_dat)) from silver.transactions'}
+    targets: [sample, full]
+    notes: "Weeks start on Monday (BR06); period_start of 2020-W16 is 2020-04-13."
+  - id: gq_sales_no_channel_no_br05_caveat
+    question: "A sales total without channel carries the price-index note but not the channel caveat"
+    tool: query_metrics
+    args: {"metrics": ["sales"], "period_type": "ltd", "domain": "sales"}
+    expect:
+      contains: {notes: price index}
+      not_contains: {notes: CAVEAT BR05}
+    targets: [sample, full]
+  - id: gq_net_sales_refused
+    question: "What were net sales? (not available, BR01)"
+    tool: query_metrics
+    args: {"metrics": ["net_sales"], "period_type": "ltd", "domain": "sales"}
+    expect:
+      {raises: net_sales}
+    targets: [sample, full]
+    notes: "Out-of-scope question: a clear refusal, not a number."
+  - id: gq_two_dimensions_refused
+    question: "Sales by channel and age band on the period mart is refused with the query_daily advice"
+    tool: query_metrics
+    args: {"metrics": ["sales"], "period_type": "ltd", "breakdown": ["sales_channel", "age_band"], "domain": "sales"}
+    expect:
+      {raises: query_daily}
+    targets: [sample, full]
+  - id: gq_daily_non_additive_refused
+    question: "Daily trend of active_customers is refused (non-additive)"
+    tool: query_daily
+    args: {"metrics": ["active_customers"], "start_date": "2020-03-02", "end_date": "2020-03-08", "grain": "week", "domain": "sales"}
+    expect:
+      {raises: query_metrics}
+    targets: [sample, full]

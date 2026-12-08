@@ -1,0 +1,72 @@
+# Recommendation engine parameters (docs/design.md section 10). Every parameter is documented here.
+# Values are fixed a priori (not tuned on the validation week). Change them only with a decision-log row.
+
+# Top-K list length per customer. The output columns are named *_at_12, so this must stay 12
+# (the competition asks for 12 articles per customer).
+k: 12
+
+# Time frame (docs/design.md section 10, frozen clock). Train <= cutoff, validate the 7 days after it.
+timeline:
+  as_of_date: "2020-09-22"          # frozen "today"; the serving run trains on everything <= this date
+  eval_cutoff_date: "2020-09-15"    # evaluation trains on data <= this date
+  validation_start: "2020-09-16"    # first day of the validation week
+  validation_end: "2020-09-22"      # last day of the validation week (7 days)
+
+# 1. Global popularity: units sold per article in the last `window_days` days up to the cutoff.
+popularity:
+  window_days: 7
+  pool_size: 30                     # candidates kept for the blend (standalone model returns top K)
+
+# 2. Popularity inside the customer's age band (same window); ties and empty bands fall back to global popularity.
+age_band_popularity:
+  window_days: 7
+  pool_size: 30
+
+# 3. Repurchase: the customer's own earlier articles, ranked by recency-weighted frequency
+#    score = sum over purchases of 0.5 ** (age_in_days / half_life_days).
+repurchase:
+  lookback_days: 365                # only purchases in this window count
+  half_life_days: 60                # a purchase this many days old counts half as much
+  pool_size: 30
+
+# 4. Bought together: item-item co-occurrence. Two articles co-occur when the same customer bought both within
+#    `pair_window_days` days of each other. Similarity = shared customers / sqrt(customers(a) * customers(b)).
+#    The customer's recent articles ("seeds") are extended with their most similar neighbours,
+#    seed weight = 0.5 ** (age_in_days / seed_half_life_days). Already-bought articles are not suggested
+#    (that is the repurchase baseline's job).
+bought_together:
+  pair_window_days: 14              # "bought together" window
+  cooccurrence_lookback_days: 90    # transactions used to build the co-occurrence matrix (bounds the self-join)
+  min_pair_customers: 2             # drop pairs seen for fewer customers (noise, and keeps the matrix small)
+  neighbours_per_article: 20        # most similar neighbours kept per article
+  seed_days: 60                     # customer's articles bought in this window are the seeds
+  seed_half_life_days: 30
+  exclude_already_bought: true
+  pool_size: 30
+
+# 5. Blend: weighted reciprocal-rank fusion. score(article) = sum over baselines of weight / (rrf_k + rank).
+#    reason = the baseline with the largest contribution. Customers without history (cold start)
+#    get the age-band list (global popularity for the 'Unknown' band) and reason 'age_band_popularity' / 'popularity'.
+blend:
+  rrf_k: 20
+  weights:                          # order = tie-break priority for the reason
+    repurchase: 3.0                 # strongest signal in this dataset (docs/design.md section 10)
+    bought_together: 1.0
+    age_band_popularity: 0.6
+    popularity: 0.4
+
+# Activity level of a customer at the cutoff (a segment in the evaluation).
+#   new             no purchase on or before the cutoff
+#   lapsed          last purchase more than `recent_days` before the cutoff (BR02 uses 90 days)
+#   active_frequent last purchase within `recent_days` and at least `frequent_min_purchase_days` distinct
+#                   purchase days in the last `frequency_window_days`
+#   active_light    the other active customers
+activity:
+  recent_days: 90
+  frequency_window_days: 365
+  frequent_min_purchase_days: 4
+
+# Rows per evaluation chunk is not needed; the serving run splits customers into this many hash chunks
+# to bound memory (the full data has ~1.37M customers).
+serving:
+  chunks: 4

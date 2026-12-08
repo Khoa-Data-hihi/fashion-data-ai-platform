@@ -1,0 +1,14 @@
+# Question: Why did the number of active customers (>= 1 purchase in the period, BR02) change between two periods?
+# Data limits: active_customers is non-additive: never sum segment values; '(All)' is computed.
+# No web or session data, so "fewer visitors" cannot be separated from "fewer buyers".
+# Channel split assumes 1=Store, 2=Online (BR05) pending confirmation. No region branch. Descriptive only.
+# New vs returning needs BR03 (new customers reported from 2019-03 onward); not used as a branch in v1.
+id: why_active_customers_changed
+question: Why did the number of active customers change between two periods?
+root_metric: active_customers
+branches:
+  - {by: sales_channel,       question: "Did stores or online lose (or gain) buyers?"}
+  - {by: age_band,            question: "Which age band changed most?"}
+  - {by: club_member_status,  question: "Was it club members or non-members?"}
+  - {by: index_group,         question: "Which index group lost or gained buyers?"}
+stop_when: a branch explains at least 80% of the change, or depth reaches 3

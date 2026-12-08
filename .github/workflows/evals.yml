@@ -1,0 +1,38 @@
+name: ask-ai-eval
+
+# Manual only: it calls the Claude API and costs credits. Needs the repository secret ANTHROPIC_API_KEY.
+# Without the secret the runner prints "skipped: no API key" and succeeds; read the log, not just the tick.
+on:
+  workflow_dispatch:
+
+env:
+  FDP_TARGET: sample
+  PYTHONUTF8: "1"
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups --all-extras
+      - run: mkdir -p warehouse/db
+      - run: uv run dbt build --project-dir warehouse/dbt --profiles-dir warehouse/dbt --target sample
+      - run: |
+          uv run python -m reco.baselines
+          uv run python -m reco.evaluate
+          uv run dbt build --project-dir warehouse/dbt --profiles-dir warehouse/dbt --target sample
+          uv run python -m rag.build_index
+      - name: Ask AI evaluation
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: uv run python evals/run_ask_ai_eval.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ask-ai-eval-report
+          path: var/evals/
+          if-no-files-found: ignore

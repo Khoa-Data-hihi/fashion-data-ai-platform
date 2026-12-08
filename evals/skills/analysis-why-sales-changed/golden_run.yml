@@ -1,0 +1,82 @@
+skill: analysis-why-sales-changed
+report: docs/reports/2026-12-07-why-sales-changed-w10-vs-w14.md
+inputs: metric=sales, period_type=week, p1=2020-W10, p2=2020-W14, domain=sales
+data_through: '2020-09-22'
+required_sections:
+- Summary
+- Evidence index
+- Drivers
+- Caveats
+- Next questions
+required_text:
+- synthetic
+- BR05
+notes: 'EXACT on the committed synthetic sample. This file is the single source of the expected numbers; they are
+  compared with fresh tool output and the precheck re-executes every evidence entry of the report. They validate tooling, not H&M facts.'
+key_numbers:
+- id: N1
+  label: Change of sales
+  tool: analyze_rca
+  args:
+    metric: sales
+    period_type: week
+    p1: 2020-W10
+    p2: 2020-W14
+    domain: sales
+  path: total_change.pct
+  expected: -37.22
+  abs_tolerance: 0.005000001
+  evidence_id: E3
+- id: N2
+  label: Store explains
+  tool: analyze_rca
+  args:
+    metric: sales
+    period_type: week
+    p1: 2020-W10
+    p2: 2020-W14
+    domain: sales
+  path: branches[dimension=sales_channel].top_drivers[value=Store].explains_pct
+  expected: 115.3
+  abs_tolerance: 0.050000001
+  evidence_id: E6
+- id: N3
+  label: Online explains
+  tool: analyze_rca
+  args:
+    metric: sales
+    period_type: week
+    p1: 2020-W10
+    p2: 2020-W14
+    domain: sales
+  path: branches[dimension=sales_channel].top_drivers[value=Online].explains_pct
+  expected: -15.3
+  abs_tolerance: 0.050000001
+  evidence_id: E7
+- id: N4
+  label: Active customers share of the change
+  tool: analyze_rca
+  args:
+    metric: sales
+    period_type: week
+    p1: 2020-W10
+    p2: 2020-W14
+    domain: sales
+  path: kpi_split.drivers[driver=active_customers].explains_pct
+  expected: 53.23
+  abs_tolerance: 0.005000001
+  evidence_id: E10
+- id: N5
+  label: Later-week total
+  tool: get_breakdown
+  args:
+    metric: sales
+    period_type: week
+    period: 2020-W14
+    dims:
+    - sales_channel
+    domain: sales
+  path: total
+  expected: 50.6620088
+  abs_tolerance: 5.1e-08
+  evidence_id: E5

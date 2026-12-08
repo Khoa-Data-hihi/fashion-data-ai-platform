@@ -1,0 +1,28 @@
+version: 2
+# Expected results when built with --vars '{macro_selftest: true}':
+#   selftest_metrics_period_valid   -> mart_has_total_row PASS
+#   selftest_metrics_period         -> mart_has_total_row FAIL (2 rows: 'missing' has no total, 'dup' has two)
+#   selftest_metrics_daily_valid    -> mart_no_total_rows PASS
+#   selftest_metrics_daily_invalid  -> mart_no_total_rows FAIL (1 row)
+models:
+  - name: selftest_metrics_period_valid
+    columns:
+      - name: dimension_value
+        data_tests: [mart_has_total_row]
+  - name: selftest_metrics_period
+    columns:
+      - name: dimension_value
+        data_tests:
+          - mart_has_total_row:
+              name: selftest_has_total_row_invalid
+              config: {severity: error}
+  - name: selftest_metrics_daily_valid
+    columns:
+      - name: dimension_value
+        data_tests: [mart_no_total_rows]
+  - name: selftest_metrics_daily_invalid
+    columns:
+      - name: dimension_value
+        data_tests:
+          - mart_no_total_rows:
+              name: selftest_no_total_rows_invalid

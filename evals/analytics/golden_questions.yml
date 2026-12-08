@@ -1,0 +1,1013 @@
+# Golden questions for the analysis tools and alerts (format: evals/README.md): get_breakdown, get_trend, compare_periods,
+# analyze_rca, get_question_tree, list_alerts, plus refusal cases. Written by qa-eval-engineer.
+# Every number is checked against SQL on the SILVER tables only (never the marts or facts), computed at test time with
+# ISO weeks from date_trunc('week', t_dat). Weeks used: W10 = 2020-03-02..03-08, W11 = 03-09..03-15, W12 = 03-16..03-22,
+# W13 = 03-23..03-29, W14 = 03-30..04-05 (the spring-2020 store closure starts in W12). Nested paths: see evals/README.md.
+# Tool rounding is allowed through per-column `abs` (percent fields are rounded to 2 decimals, money to 6-8).
+questions:
+  - id: gq_breakdown_sales_by_channel_w14
+    question: "What is the Store vs Online split of sales in 2020-W14 (one dimension, period mart)?"
+    tool: get_breakdown
+    args: {"metric": "sales", "period_type": "week", "period": "2020-W14", "dims": ["sales_channel"], "domain": "sales"}
+    covers: ["Q03"]
+    expect:
+      contains:
+        source: period mart
+        notes: CAVEAT BR05
+      table:
+      - path: data
+        key:
+          channel: values.sales_channel
+        columns:
+          value: value
+          share_pct:
+            path: share_pct
+            abs: 0.006
+        sql: |-
+          select t.sales_channel as channel, sum(t.price) as value, 100 * sum(t.price) / sum(sum(t.price)) over () as share_pct
+          from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1
+      sql_equals:
+        total: select sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-30'
+    targets: [sample, full]
+    notes: "BR05 caveat required (channel). The total is the '(All)' row; shares are of that total."
+  - id: gq_breakdown_sales_by_channel_and_index_group_w14
+    question: "Sales in 2020-W14 by sales channel and index group together (daily mart, additive)?"
+    tool: get_breakdown
+    args: {"metric": "sales", "period_type": "week", "period": "2020-W14", "dims": ["sales_channel", "index_group"], "domain": "sales"}
+    covers: ["Q01", "Q03"]
+    expect:
+      contains:
+        source: daily mart
+      table:
+      - path: data
+        key:
+          channel: values.sales_channel
+          index_group: values.index_group
+        columns:
+          value: value
+          share_pct:
+            path: share_pct
+            abs: 0.006
+        sql: |-
+          select t.sales_channel as channel, coalesce(a.index_group_name, '(unknown)') as index_group, sum(t.price) as value, 100 * sum(t.price) / sum(sum(t.price)) over () as share_pct
+          from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1, 2
+      sql_equals:
+        total: select sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-30'
+    targets: [sample, full]
+    notes: "Two dimensions come from the daily mart summed over the period dates; the total is still the period total."
+  - id: gq_breakdown_units_by_channel_and_age_band_month
+    question: "Units in 2020-04 by sales channel and age band (daily mart)?"
+    tool: get_breakdown
+    args: {"metric": "units", "period_type": "month", "period": "2020-04", "dims": ["sales_channel", "age_band"], "domain": "sales"}
+    expect:
+      table:
+      - path: data
+        key:
+          channel: values.sales_channel
+          age_band: values.age_band
+        columns:
+          value: value
+          share_pct:
+            path: share_pct
+            abs: 0.006
+        sql: |-
+          select t.sales_channel as channel, c.age_band as age_band, count(*) as value, 100.0 * count(*) / sum(count(*)) over () as share_pct
+          from silver.transactions t join silver.customers c on c.customer_id = t.customer_id
+          where date_trunc('month', t.t_dat) = date '2020-04-01' group by 1, 2
+    targets: [sample, full]
+    notes: "Additive metric by two dimensions over a month."
+  - id: gq_breakdown_customer_active_by_age_band_w16
+    question: "Active customers in 2020-W16 by age band (non-additive, period mart, one dimension)?"
+    tool: get_breakdown
+    args: {"metric": "active_customers", "period_type": "week", "period": "2020-W16", "dims": ["age_band"], "domain": "customer"}
+    expect:
+      contains:
+        source: period mart
+      table:
+      - path: data
+        key:
+          age_band: values.age_band
+        columns:
+          value: value
+        sql: |-
+          select c.age_band as age_band, count(distinct t.customer_id) as value
+          from silver.transactions t join silver.customers c on c.customer_id = t.customer_id
+          where date_trunc('week', t.t_dat) = date '2020-04-13' group by 1
+      sum_vs:
+      - sum:
+        - data[*].value
+        op: eq
+        abs: 0
+        vs:
+        - total
+    targets: [sample, full]
+    notes: "One value per customer per dimension: the rows of ONE dimension add up to the (All) total; no share_pct is given for a non-additive metric."
+  - id: gq_breakdown_product_sales_by_index_group_and_type_w16
+    question: "Product sales in 2020-W16 by index group and product type (daily mart)?"
+    tool: get_breakdown
+    args: {"metric": "sales", "period_type": "week", "period": "2020-W16", "dims": ["index_group", "product_type"], "domain": "product"}
+    expect:
+      table:
+      - path: data
+        key:
+          index_group: values.index_group
+          product_type: values.product_type
+        columns:
+          value: value
+        sql: |-
+          select coalesce(a.index_group_name, '(unknown)') as index_group, coalesce(a.product_type_name, '(unknown)') as product_type, sum(t.price) as value
+          from silver.transactions t left join silver.articles a on a.article_id = t.article_id
+          where date_trunc('week', t.t_dat) = date '2020-04-13' group by 1, 2
+    targets: [sample, full]
+    notes: "Product domain, the two daily dimensions together."
+  - id: gq_breakdown_product_articles_sold_by_colour_group_w10
+    question: "Distinct articles sold in 2020-W10 by colour group?"
+    tool: get_breakdown
+    args: {"metric": "articles_sold", "period_type": "week", "period": "2020-W10", "dims": ["colour_group"], "domain": "product"}
+    covers: ["Q15"]
+    expect:
+      table:
+      - path: data
+        key:
+          colour_group: values.colour_group
+        columns:
+          value: value
+        sql: |-
+          select coalesce(a.colour_group_name, '(unknown)') as colour_group, count(distinct t.article_id) as value
+          from silver.transactions t left join silver.articles a on a.article_id = t.article_id
+          where date_trunc('week', t.t_dat) = date '2020-03-02' group by 1
+    targets: [sample, full]
+    notes: "Non-additive product metric, one dimension (period mart)."
+  - id: gq_breakdown_refuses_non_additive_two_dims
+    question: "Active customers in 2020-W14 by sales channel AND age band (non-additive, two dimensions)?"
+    tool: get_breakdown
+    args: {"metric": "active_customers", "period_type": "week", "period": "2020-W14", "dims": ["sales_channel", "age_band"], "domain": "sales"}
+    expect:
+      raises: non_additive
+    targets: [sample, full]
+    notes: "Distinct counts cannot be recombined across dimensions; the tool refuses and offers one dimension."
+  - id: gq_breakdown_refuses_non_additive_two_dims_customer
+    question: "Active customers by age band AND club status in 2020-W14 (customer domain)?"
+    tool: get_breakdown
+    args: {"metric": "active_customers", "period_type": "week", "period": "2020-W14", "dims": ["age_band", "club_member_status"], "domain": "customer"}
+    expect:
+      raises: non_additive
+    targets: [sample, full]
+    notes: "Same refusal in the customer domain."
+  - id: gq_trend_sales_weekly_w10_w14
+    question: "Weekly sales 2020-03-02..2020-04-05 and the largest week-over-week change?"
+    tool: get_trend
+    args: {"metric": "sales", "grain": "week", "start": "2020-03-02", "end": "2020-04-05", "domain": "sales"}
+    covers: ["Q01"]
+    expect:
+      table:
+      - path: series
+        key:
+          period: period
+        columns:
+          value: value
+        sql: select strftime(date_trunc('week', t_dat), '%G-W%V') as period, sum(price) as value from silver.transactions where t_dat between date '2020-03-02' and date '2020-04-05' group by 1
+      equals:
+        summary.(All).largest_change.from: 2020-W11
+        summary.(All).largest_change.to: 2020-W12
+        series[0].partial_bucket: false
+      sql_equals:
+        summary.(All).largest_change.pct_change:
+          abs: 0.006
+          sql: select 100 * (sum(price) filter (where date_trunc('week', t_dat) = date '2020-03-16') / sum(price) filter (where date_trunc('week', t_dat) = date '2020-03-09') - 1) from silver.transactions where t_dat between date '2020-03-02' and date '2020-04-05'
+    targets: [sample, full]
+    notes: "Additive metric from the daily mart; the biggest drop is W11 to W12 (closure start)."
+  - id: gq_trend_sales_weekly_by_channel
+    question: "Weekly sales by channel, 2020-03-02..2020-04-05?"
+    tool: get_trend
+    args: {"metric": "sales", "grain": "week", "start": "2020-03-02", "end": "2020-04-05", "dim": "sales_channel", "domain": "sales"}
+    expect:
+      table:
+      - path: series
+        key:
+          period: period
+          group: group
+        columns:
+          value: value
+        sql: select strftime(date_trunc('week', t_dat), '%G-W%V') as period, sales_channel as "group", sum(price) as value from silver.transactions where t_dat between date '2020-03-02' and date '2020-04-05' group by 1, 2
+    targets: [sample, full]
+    notes: "One series per channel (BR05 caveat applies)."
+  - id: gq_trend_sales_monthly_2020h1
+    question: "Monthly sales 2020-01..2020-06?"
+    tool: get_trend
+    args: {"metric": "sales", "grain": "month", "start": "2020-01-01", "end": "2020-06-30", "domain": "sales"}
+    expect:
+      table:
+      - path: series
+        key:
+          period: period
+        columns:
+          value: value
+        sql: select strftime(t_dat, '%Y-%m') as period, sum(price) as value from silver.transactions where t_dat between date '2020-01-01' and date '2020-06-30' group by 1
+    targets: [sample, full]
+    notes: "Month buckets summed from the daily mart."
+  - id: gq_trend_active_customers_weekly_non_additive
+    question: "Weekly active customers 2020-03-02..2020-04-05 (non-additive, from the period mart)?"
+    tool: get_trend
+    args: {"metric": "active_customers", "grain": "week", "start": "2020-03-02", "end": "2020-04-05", "domain": "sales"}
+    expect:
+      contains:
+        source: period mart
+      table:
+      - path: series
+        key:
+          period: period
+        columns:
+          value: value
+        sql: select strftime(date_trunc('week', t_dat), '%G-W%V') as period, count(distinct customer_id) as value from silver.transactions where t_dat between date '2020-03-02' and date '2020-04-05' group by 1
+    targets: [sample, full]
+    notes: "A non-additive metric is read per period from the period mart (never summed from days)."
+  - id: gq_trend_customer_repeat_rate_weekly
+    question: "Weekly repeat rate 2020-03-02..2020-03-29 (customer domain, ratio of non-additive parts)?"
+    tool: get_trend
+    args: {"metric": "repeat_rate", "grain": "week", "start": "2020-03-02", "end": "2020-03-29", "domain": "customer"}
+    covers: ["Q10"]
+    expect:
+      contains:
+        source: period mart
+      table:
+      - path: series
+        key:
+          period: period
+        columns:
+          value: value
+        sql: |-
+          select period, count(*) filter (where v >= {min_visits_for_repeat}) * 1.0 / count(*) as value
+          from (select strftime(date_trunc('week', t_dat), '%G-W%V') as period, customer_id, count(distinct (t_dat, sales_channel)) as v
+                from silver.transactions where t_dat between date '2020-03-02' and date '2020-03-29' group by 1, 2)
+          group by 1
+    targets: [sample, full]
+    notes: "BR10 repeat rate per week, recomputed from silver visits."
+  - id: gq_trend_online_share_weekly
+    question: "Weekly online share 2020-03-02..2020-04-05 (ratio of additive parts)?"
+    tool: get_trend
+    args: {"metric": "online_share", "grain": "week", "start": "2020-03-02", "end": "2020-04-05", "domain": "sales"}
+    expect:
+      table:
+      - path: series
+        key:
+          period: period
+        columns:
+          value: value
+        sql: select strftime(date_trunc('week', t_dat), '%G-W%V') as period, sum(price) filter (where sales_channel = 'Online') / sum(price) as value from silver.transactions where t_dat between date '2020-03-02' and date '2020-04-05' group by 1
+    targets: [sample, full]
+    notes: "The ratio is recomputed from the summed parts of each week, never averaged."
+  - id: gq_trend_refuses_day_grain_for_non_additive
+    question: "Daily trend of visits (non-additive)?"
+    tool: get_trend
+    args: {"metric": "visits", "grain": "day", "start": "2020-03-02", "end": "2020-04-05", "domain": "sales"}
+    expect:
+      raises: grain='week' or 'month'
+    targets: [sample, full]
+    notes: "Distinct counts have no daily series; the tool asks for week or month."
+  - id: gq_trend_avg_item_price_by_garment_group_8_weeks
+    question: "How did the average item price (index) move by garment group over the 8 weeks 2020-W07..W14?"
+    tool: get_trend
+    args: {"metric": "avg_item_price", "grain": "week", "start": "2020-02-10", "end": "2020-04-05", "dim": "garment_group", "domain": "sales"}
+    covers: ["Q02"]
+    expect:
+      table:
+      - path: series
+        key:
+          period: period
+          group: group
+        columns:
+          value: value
+        sql: |-
+          select strftime(date_trunc('week', t.t_dat), '%G-W%V') as period, coalesce(a.garment_group_name, '(unknown)') as "group", sum(t.price) / count(*) as value
+          from silver.transactions t left join silver.articles a on a.article_id = t.article_id
+          where t.t_dat between date '2020-02-10' and date '2020-04-05' group by 1, 2
+    targets: [sample, full]
+    notes: "Ratio of additive parts per garment group and week (price index per unit), recomputed from summed parts."
+  - id: gq_business_rule_br04_visit_definition
+    question: "What is a visit and why not orders?"
+    tool: get_business_rules
+    args: {"topic": "BR04"}
+    covers: ["Q21"]
+    expect:
+      equals:
+        rules[id=BR04].value.grain:
+        - customer_id
+        - t_dat
+        - sales_channel
+        rules[id=BR04].status: approved
+      contains:
+        rules[id=BR04].why: No basket
+    targets: [sample, full]
+    notes: "Q21: a visit is customer x day x channel because no receipt id exists (BR04)."
+  - id: gq_compare_sales_by_channel_w10_w14
+    question: "Compare sales by channel, 2020-W10 vs 2020-W14 (values, % change, contribution)?"
+    tool: compare_periods
+    args: {"metric": "sales", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "dim": "sales_channel", "domain": "sales"}
+    covers: ["Q04"]
+    expect:
+      table:
+      - path: data
+        key:
+          value: value
+        columns:
+          p1: p1
+          p2: p2
+          abs_change: abs_change
+          pct_change:
+            path: pct_change
+            abs: 0.006
+          contribution_pct:
+            path: contribution_pct
+            abs: 0.006
+        sql: |-
+          with a as (select t.sales_channel as value, sum(t.price) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-02' group by 1),
+          b as (select t.sales_channel as value, sum(t.price) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1)
+          select coalesce(a.value, b.value) as value, coalesce(a.v, 0) as p1, coalesce(b.v, 0) as p2, coalesce(b.v, 0) - coalesce(a.v, 0) as abs_change,
+            100 * (coalesce(b.v, 0) - coalesce(a.v, 0)) / a.v as pct_change,
+            100 * (coalesce(b.v, 0) - coalesce(a.v, 0)) / (sum(coalesce(b.v, 0)) over () - sum(coalesce(a.v, 0)) over ()) as contribution_pct
+          from a full join b on a.value = b.value
+      equals:
+        ranked_by_contribution: true
+        data[0].value: Store
+        data[0].rank: 1
+      sum_vs:
+      - sum:
+        - data[*].contribution_pct
+        op: eq
+        abs: 0.02
+        sql: select 100
+      sql_equals:
+        total.pct_change:
+          abs: 0.006
+          sql: select 100 * (sum(price) filter (where date_trunc('week', t_dat) = date '2020-03-30') / sum(price) filter (where date_trunc('week', t_dat) = date '2020-03-02') - 1) from silver.transactions
+    targets: [sample, full]
+    notes: "Change = p2 - p1; additive metric so contribution_pct adds up to 100 (Store above 100, Online negative: online grew)."
+  - id: gq_compare_units_by_channel_w10_w14
+    question: "Compare units by channel, 2020-W10 vs 2020-W14?"
+    tool: compare_periods
+    args: {"metric": "units", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "dim": "sales_channel", "domain": "sales"}
+    expect:
+      table:
+      - path: data
+        key:
+          value: value
+        columns:
+          p1: p1
+          p2: p2
+          abs_change: abs_change
+          pct_change:
+            path: pct_change
+            abs: 0.006
+          contribution_pct:
+            path: contribution_pct
+            abs: 0.006
+        sql: |-
+          with a as (select t.sales_channel as value, count(*) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-02' group by 1),
+          b as (select t.sales_channel as value, count(*) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1)
+          select coalesce(a.value, b.value) as value, coalesce(a.v, 0) as p1, coalesce(b.v, 0) as p2, coalesce(b.v, 0) - coalesce(a.v, 0) as abs_change,
+            100 * (coalesce(b.v, 0) - coalesce(a.v, 0)) / a.v as pct_change,
+            100 * (coalesce(b.v, 0) - coalesce(a.v, 0)) / (sum(coalesce(b.v, 0)) over () - sum(coalesce(a.v, 0)) over ()) as contribution_pct
+          from a full join b on a.value = b.value
+    targets: [sample, full]
+    notes: "Same shape for units."
+  - id: gq_compare_online_share_w10_w14
+    question: "Compare the online share, 2020-W10 vs 2020-W14?"
+    tool: compare_periods
+    args: {"metric": "online_share", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "domain": "sales"}
+    covers: ["Q07"]
+    expect:
+      table:
+      - path: data
+        key:
+          value: value
+        columns:
+          p1: p1
+          p2: p2
+          abs_change: abs_change
+          pct_change:
+            path: pct_change
+            abs: 0.006
+        sql: |-
+          select '(All)' as value, a.s as p1, b.s as p2, b.s - a.s as abs_change, 100 * (b.s - a.s) / a.s as pct_change
+          from (select sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) as s from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-02') a,
+               (select sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) as s from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-30') b
+      equals:
+        ranked_by_contribution: false
+    targets: [sample, full]
+    notes: "A ratio: p1 and p2 are recomputed shares; abs_change is in fraction points (x100 = percentage points)."
+  - id: gq_compare_active_customers_by_channel_non_additive
+    question: "Compare active customers by channel, 2020-W10 vs 2020-W14 (non-additive: no contribution shares)?"
+    tool: compare_periods
+    args: {"metric": "active_customers", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "dim": "sales_channel", "domain": "sales"}
+    expect:
+      table:
+      - path: data
+        key:
+          value: value
+        columns:
+          p1: p1
+          p2: p2
+          abs_change: abs_change
+          pct_change:
+            path: pct_change
+            abs: 0.006
+        sql: |-
+          with a as (select t.sales_channel as value, count(distinct t.customer_id) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-02' group by 1),
+          b as (select t.sales_channel as value, count(distinct t.customer_id) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1)
+          select coalesce(a.value, b.value) as value, coalesce(a.v, 0) as p1, coalesce(b.v, 0) as p2, coalesce(b.v, 0) - coalesce(a.v, 0) as abs_change,
+            100 * (coalesce(b.v, 0) - coalesce(a.v, 0)) / a.v as pct_change
+          from a full join b on a.value = b.value
+      equals:
+        ranked_by_contribution: false
+    targets: [sample, full]
+    notes: "Customers active in both channels count in each row, so rows do not add up and no contribution is offered."
+  - id: gq_compare_customer_new_by_age_band_w10_w14
+    question: "Compare new customers by age band, 2020-W10 vs 2020-W14 (customer domain)?"
+    tool: compare_periods
+    args: {"metric": "new_customers", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "dim": "age_band", "domain": "customer"}
+    expect:
+      table:
+      - path: data
+        key:
+          value: value
+        columns:
+          p1: p1
+          p2: p2
+          abs_change: abs_change
+        sql: |-
+          with f as (select t.customer_id, min(t.t_dat) as d from silver.transactions t group by 1),
+          x as (select c.age_band as value, count(*) filter (where date_trunc('week', f.d) = date '2020-03-02' and f.d >= date '{new_customer_start_date}') as p1,
+            count(*) filter (where date_trunc('week', f.d) = date '2020-03-30' and f.d >= date '{new_customer_start_date}') as p2
+            from f join silver.customers c on c.customer_id = f.customer_id group by 1)
+          select value, p1, p2, p2 - p1 as abs_change from x
+    targets: [sample, full]
+    notes: "Additive customer metric compared by one dimension; first purchase counted from silver (BR03)."
+  - id: gq_rca_additive_store_vs_online_w10_w14
+    question: "Why did sales change from 2020-W10 to 2020-W14? Contribution of Store vs Online (additive RCA)?"
+    tool: analyze_rca
+    args: {"metric": "sales", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "domain": "sales"}
+    covers: ["Q04"]
+    expect:
+      table:
+      - path: branches[dimension=sales_channel].top_drivers
+        key:
+          value: value
+        columns:
+          p1:
+            path: p1
+            abs: 1.0e-06
+          p2:
+            path: p2
+            abs: 1.0e-06
+          change:
+            path: change
+            abs: 1.0e-06
+          explains_pct:
+            path: explains_pct
+            abs: 0.006
+        sql: |-
+          with a as (select t.sales_channel as value, sum(t.price) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-02' group by 1),
+          b as (select t.sales_channel as value, sum(t.price) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1)
+          select coalesce(a.value, b.value) as value, a.v as p1, b.v as p2, b.v - a.v as change,
+            100 * (b.v - a.v) / (sum(b.v) over () - sum(a.v) over ()) as explains_pct
+          from a full join b on a.value = b.value
+      equals:
+        branches[dimension=sales_channel].kind: contribution
+        branches[dimension=sales_channel].exact: true
+        branches[dimension=sales_channel].top_drivers[0].value: Store
+        tree: why_sales_changed
+      contains:
+        stopped_because: sales_channel=Store
+        caveats: BR05
+      sum_vs:
+      - sum:
+        - branches[dimension=sales_channel].top_drivers[*].explains_pct
+        op: eq
+        abs: 0.02
+        sql: select 100
+      - sum:
+        - branches[dimension=sales_channel].sum_contributions
+        op: eq
+        abs: 1.0e-06
+        sql: select 1
+      sql_equals:
+        total_change.abs:
+          abs: 1.0e-06
+          sql: select sum(t.price) filter (where date_trunc('week', t.t_dat) = date '2020-03-30') - sum(t.price) filter (where date_trunc('week', t.t_dat) = date '2020-03-02') from silver.transactions t
+        total_change.pct:
+          abs: 0.006
+          sql: select 100 * (sum(t.price) filter (where date_trunc('week', t.t_dat) = date '2020-03-30') / sum(t.price) filter (where date_trunc('week', t.t_dat) = date '2020-03-02') - 1) from silver.transactions t
+    targets: [sample, full]
+    notes: "Additive attribution: contribution_i = change_i / total change; the two channels sum to 100% (Store above 100%, Online negative); the stop rule (80% in one value) halts on Store."
+  - id: gq_rca_additive_index_group_w10_w14
+    question: "Which index groups drove the sales change 2020-W10 to 2020-W14?"
+    tool: analyze_rca
+    args: {"metric": "sales", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "domain": "sales"}
+    covers: ["Q08"]
+    expect:
+      table:
+      - path: branches[dimension=index_group].top_drivers
+        subset: true
+        key:
+          value: value
+        columns:
+          p1:
+            path: p1
+            abs: 1.0e-06
+          p2:
+            path: p2
+            abs: 1.0e-06
+          change:
+            path: change
+            abs: 1.0e-06
+          explains_pct:
+            path: explains_pct
+            abs: 0.006
+        sql: |-
+          with a as (select coalesce(a.index_group_name, '(unknown)') as value, sum(t.price) as v from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-02' group by 1),
+          b as (select coalesce(a.index_group_name, '(unknown)') as value, sum(t.price) as v from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1)
+          select coalesce(a.value, b.value) as value, a.v as p1, b.v as p2, b.v - a.v as change,
+            100 * (b.v - a.v) / (sum(b.v) over () - sum(a.v) over ()) as explains_pct
+          from a full join b on a.value = b.value
+      equals:
+        branches[dimension=index_group].exact: true
+    targets: [sample, full]
+    notes: "Top drivers of the index-group branch are a subset of the full independent split; shares use the whole set."
+  - id: gq_rca_garment_group_branch_w10_w14
+    question: "Which garment groups drove the sales change 2020-W10 to 2020-W14 (top 5 of the branch)?"
+    tool: analyze_rca
+    args: {"metric": "sales", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "domain": "sales"}
+    covers: ["Q08"]
+    expect:
+      table:
+      - path: branches[dimension=garment_group].top_drivers
+        subset: true
+        key:
+          value: value
+        columns:
+          p1:
+            path: p1
+            abs: 1.0e-06
+          p2:
+            path: p2
+            abs: 1.0e-06
+          change:
+            path: change
+            abs: 1.0e-06
+          explains_pct:
+            path: explains_pct
+            abs: 0.006
+        sql: |-
+          with a as (select coalesce(a.garment_group_name, '(unknown)') as value, sum(t.price) as v from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-02' group by 1),
+          b as (select coalesce(a.garment_group_name, '(unknown)') as value, sum(t.price) as v from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1)
+          select coalesce(a.value, b.value) as value, a.v as p1, b.v as p2, b.v - a.v as change,
+            100 * (b.v - a.v) / (sum(b.v) over () - sum(a.v) over ()) as explains_pct
+          from a full join b on a.value = b.value
+      equals:
+        branches[dimension=garment_group].exact: true
+    targets: [sample, full]
+    notes: "Top-5 drivers of the garment-group branch checked as a subset of the full independent split; shares come from the full set."
+  - id: gq_rca_ratio_online_share_mix_vs_rate_w11_w12
+    question: "Online share jumped 2020-W11 to 2020-W12: how much is rate and how much is mix (by index group)?"
+    tool: analyze_rca
+    args: {"metric": "online_share", "period_type": "week", "p1": "2020-W11", "p2": "2020-W12", "domain": "sales"}
+    covers: ["Q07"]
+    expect:
+      table:
+      - path: branches[dimension=index_group].top_drivers
+        key:
+          value: value
+        columns:
+          rate_effect:
+            path: rate_effect
+            abs: 1.0e-07
+          mix_effect:
+            path: mix_effect
+            abs: 1.0e-07
+          effect:
+            path: effect
+            abs: 1.0e-07
+          weight_p1:
+            path: weight_p1
+            abs: 1.0e-06
+          weight_p2:
+            path: weight_p2
+            abs: 1.0e-06
+        sql: |-
+          with a as (select sum(t.price) filter (where t.sales_channel = 'Online') as n, sum(t.price) as d, coalesce(a.index_group_name, '(unknown)') as k from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-09' group by 3), b as (select sum(t.price) filter (where t.sales_channel = 'Online') as n, sum(t.price) as d, coalesce(a.index_group_name, '(unknown)') as k from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-16' group by 3)
+          select a.k as value, (a.d / sum(a.d) over ()) * (b.n / b.d - a.n / a.d) as rate_effect,
+            (b.d / sum(b.d) over () - a.d / sum(a.d) over ()) * (b.n / b.d) as mix_effect,
+            (a.d / sum(a.d) over ()) * (b.n / b.d - a.n / a.d) + (b.d / sum(b.d) over () - a.d / sum(a.d) over ()) * (b.n / b.d) as effect,
+            a.d / sum(a.d) over () as weight_p1, b.d / sum(b.d) over () as weight_p2
+          from a join b on a.k = b.k
+      equals:
+        branches[dimension=index_group].kind: mix_vs_rate
+        tree: why_online_share_changed
+        kpi_split.applicable: false
+      sum_vs:
+      - sum:
+        - branches[dimension=index_group].rate_effect_total
+        - branches[dimension=index_group].mix_effect_total
+        op: eq
+        abs: 1.0e-07
+        vs:
+        - total_change.abs
+      sql_equals:
+        total_change.abs:
+          abs: 1.0e-07
+          sql: select (select sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16') - (select sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-09')
+        branches[dimension=index_group].rate_effect_total:
+          abs: 1.0e-07
+          sql: with a as (select sum(t.price) filter (where t.sales_channel = 'Online') as n, sum(t.price) as d, coalesce(a.index_group_name, '(unknown)') as k from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-09' group by 3), b as (select sum(t.price) filter (where t.sales_channel = 'Online') as n, sum(t.price) as d, coalesce(a.index_group_name, '(unknown)') as k from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-16' group by 3) select sum((a.d / (select sum(d) from a)) * (b.n / b.d - a.n / a.d)) from a join b on a.k = b.k
+        branches[dimension=index_group].mix_effect_total:
+          abs: 1.0e-07
+          sql: with a as (select sum(t.price) filter (where t.sales_channel = 'Online') as n, sum(t.price) as d, coalesce(a.index_group_name, '(unknown)') as k from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-09' group by 3), b as (select sum(t.price) filter (where t.sales_channel = 'Online') as n, sum(t.price) as d, coalesce(a.index_group_name, '(unknown)') as k from silver.transactions t left join silver.articles a on a.article_id = t.article_id where date_trunc('week', t.t_dat) = date '2020-03-16' group by 3) select sum((b.d / (select sum(d) from b) - a.d / (select sum(d) from a)) * (b.n / b.d)) from a join b on a.k = b.k
+    targets: [sample, full]
+    notes: "Ratio decomposition: rate_i = w_i0 (r_i1 - r_i0), mix_i = (w_i1 - w_i0) r_i1; rate + mix = change of the share exactly. Mostly rate: online grew inside every group. BR05 assumed."
+  - id: gq_rca_kpi_split_sales_w10_w14
+    question: "Did sales fall because fewer customers bought, bought less often, or baskets shrank (LMDI split 2020-W10 to 2020-W14)?"
+    tool: analyze_rca
+    args: {"metric": "sales", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "domain": "sales"}
+    covers: ["Q04", "Q05"]
+    expect:
+      equals:
+        kpi_split.applicable: true
+      length:
+        kpi_split.drivers: 4
+      sum_vs:
+      - sum:
+        - kpi_split.drivers[*].contribution
+        op: eq
+        abs: 1.0e-06
+        vs:
+        - total_change.abs
+      sql_equals:
+        kpi_split.drivers[driver=active_customers].contribution:
+          abs: 1.0e-06
+          sql: |-
+            with a as (select sum(t.price) as s, count(*) as u, count(distinct t.customer_id) as c, count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as v from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-02'),
+            b as (select sum(t.price) as s, count(*) as u, count(distinct t.customer_id) as c, count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as v from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-30')
+            select ((b.s - a.s) / ln(b.s / a.s)) * ln((b.c * 1.0) / a.c) from a, b
+        kpi_split.drivers[driver=visits_per_customer].contribution:
+          abs: 1.0e-06
+          sql: |-
+            with a as (select sum(t.price) as s, count(*) as u, count(distinct t.customer_id) as c, count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as v from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-02'),
+            b as (select sum(t.price) as s, count(*) as u, count(distinct t.customer_id) as c, count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as v from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-30')
+            select ((b.s - a.s) / ln(b.s / a.s)) * ln(((b.v * 1.0) / b.c) / ((a.v * 1.0) / a.c)) from a, b
+        kpi_split.drivers[driver=items_per_visit].contribution:
+          abs: 1.0e-06
+          sql: |-
+            with a as (select sum(t.price) as s, count(*) as u, count(distinct t.customer_id) as c, count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as v from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-02'),
+            b as (select sum(t.price) as s, count(*) as u, count(distinct t.customer_id) as c, count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as v from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-30')
+            select ((b.s - a.s) / ln(b.s / a.s)) * ln(((b.u * 1.0) / b.v) / ((a.u * 1.0) / a.v)) from a, b
+        kpi_split.drivers[driver=avg_item_price].contribution:
+          abs: 1.0e-06
+          sql: |-
+            with a as (select sum(t.price) as s, count(*) as u, count(distinct t.customer_id) as c, count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as v from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-02'),
+            b as (select sum(t.price) as s, count(*) as u, count(distinct t.customer_id) as c, count(distinct (t.customer_id, t.t_dat, t.sales_channel)) as v from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-30')
+            select ((b.s - a.s) / ln(b.s / a.s)) * ln((b.s / b.u) / (a.s / a.u)) from a, b
+    targets: [sample, full]
+    notes: "Log-mean (LMDI) split: sales = active_customers x visits_per_customer x items_per_visit x avg_item_price (visit = customer x day x channel, BR04). Each driver is recomputed from silver; the four contributions add up to the total change. 'Basket' is the approximated visit."
+  - id: gq_rca_units_total_change_matches_silver
+    question: "Why did units change 2020-W10 to 2020-W14: does the total change match silver?"
+    tool: analyze_rca
+    args: {"metric": "units", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "domain": "sales"}
+    expect:
+      sql_equals:
+        total_change.abs:
+          abs: 1.0e-06
+          sql: select count(*) filter (where date_trunc('week', t.t_dat) = date '2020-03-30') - count(*) filter (where date_trunc('week', t.t_dat) = date '2020-03-02') from silver.transactions t
+      table:
+      - path: branches[dimension=sales_channel].top_drivers
+        key:
+          value: value
+        columns:
+          p1:
+            path: p1
+            abs: 1.0e-06
+          p2:
+            path: p2
+            abs: 1.0e-06
+          change:
+            path: change
+            abs: 1.0e-06
+          explains_pct:
+            path: explains_pct
+            abs: 0.006
+        sql: |-
+          with a as (select t.sales_channel as value, count(*) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-02' group by 1),
+          b as (select t.sales_channel as value, count(*) as v from silver.transactions t  where date_trunc('week', t.t_dat) = date '2020-03-30' group by 1)
+          select coalesce(a.value, b.value) as value, a.v as p1, b.v as p2, b.v - a.v as change,
+            100 * (b.v - a.v) / (sum(b.v) over () - sum(a.v) over ()) as explains_pct
+          from a full join b on a.value = b.value
+    targets: [sample, full]
+    notes: "Units use the same tree; the channel contributions are recomputed from silver row counts."
+  - id: gq_rca_refuses_unknown_tree
+    question: "RCA with an unknown question tree?"
+    tool: analyze_rca
+    args: {"metric": "sales", "period_type": "week", "p1": "2020-W10", "p2": "2020-W14", "tree": "why_nothing", "domain": "sales"}
+    expect:
+      raises: why_nothing
+    targets: [sample, full]
+    notes: "An invalid tree id is refused with the valid ids."
+  - id: gq_tree_why_sales_changed
+    question: "What is the question tree why_sales_changed?"
+    tool: get_question_tree
+    args: {"id": "why_sales_changed"}
+    expect:
+      equals:
+        root_metric: sales
+        valid: true
+        branches[0].by: sales_channel
+        branches[1].by: index_group
+        branches[3].by: age_band
+      length:
+        decompose: 4
+        branches: 4
+      contains:
+        stop_when: 80%
+      any:
+      - path: branches
+        match:
+          by: garment_group
+          question: Which garment group within it?
+    targets: [sample, full]
+    notes: "Structure facts: 4 KPI drivers, 4 branches in order, stop rule 80% or depth 3."
+  - id: gq_tree_why_online_share_changed
+    question: "What is the question tree why_online_share_changed?"
+    tool: get_question_tree
+    args: {"id": "why_online_share_changed"}
+    expect:
+      equals:
+        root_metric: online_share
+        valid: true
+        decompose:
+        - store_sales
+        - online_sales
+        branches[0].by: index_group
+      length:
+        branches: 3
+    targets: [sample, full]
+    notes: "Ratio tree: decomposes into store_sales and online_sales (not multiplicative, so no KPI split)."
+  - id: gq_tree_why_active_customers_changed
+    question: "What is the question tree why_active_customers_changed?"
+    tool: get_question_tree
+    args: {"id": "why_active_customers_changed"}
+    covers: ["Q06"]
+    expect:
+      equals:
+        root_metric: active_customers
+        valid: true
+        branches[0].by: sales_channel
+      length:
+        decompose: 0
+        branches: 4
+    targets: [sample, full]
+    notes: "Q06 tree. It starts with sales_channel, a SALES dimension: see the analyze_rca defect for the customer domain in the build log."
+  - id: gq_tree_why_assortment_concentration_changed
+    question: "What is the question tree why_assortment_concentration_changed?"
+    tool: get_question_tree
+    args: {"id": "why_assortment_concentration_changed"}
+    expect:
+      equals:
+        root_metric: top1pct_concentration
+        valid: true
+        branches[0].by: index_group
+        branches[2].by: colour_group
+      length:
+        branches: 3
+    targets: [sample, full]
+    notes: "Product tree structure (index_group, garment_group, colour_group)."
+  - id: gq_tree_why_new_customers_changed
+    question: "What is the question tree why_new_customers_changed?"
+    tool: get_question_tree
+    args: {"id": "why_new_customers_changed"}
+    expect:
+      equals:
+        root_metric: new_customers
+        valid: true
+        branches[0].by: age_band
+        branches[2].by: preferred_channel
+      length:
+        branches: 3
+    targets: [sample, full]
+    notes: "Customer tree structure."
+  - id: gq_tree_unknown_is_refused
+    question: "Ask for a tree that does not exist?"
+    tool: get_question_tree
+    args: {"id": "why_nothing"}
+    expect:
+      raises: why_sales_changed
+    targets: [sample, full]
+    notes: "The error lists the valid tree ids."
+  - id: gq_alerts_a5_sales_drop_asof_2020_04_05
+    question: "As of 2020-04-05, does A5 fire for the sales domain, with which weeks and % change?"
+    tool: list_alerts
+    args: {"as_of": "2020-04-05"}
+    covers: ["Q04"]
+    expect:
+      equals:
+        as_of_date: '2020-04-05'
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].evidence.period: 2020-W12
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].evidence.prev_period: 2020-W11
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].severity: warning
+        rules.A5.status: ok
+      contains:
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].title: 2020-W11 to 2020-W12
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].cause: sales_channel=Store
+      sql_equals:
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].evidence.change_pct:
+          abs: 0.006
+          sql: select 100 * ((select sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16') / (select sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-09') - 1)
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].evidence.prev:
+          abs: 6.0e-05
+          sql: select (select sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-09')
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].evidence.value:
+          abs: 6.0e-05
+          sql: select (select sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16')
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=units].evidence.change_pct:
+          abs: 0.006
+          sql: select 100 * ((select count(*) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16') / (select count(*) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-09') - 1)
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=visits].evidence.change_pct:
+          abs: 0.006
+          sql: select 100 * ((select count(distinct (t.customer_id, t.t_dat, t.sales_channel)) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16') / (select count(distinct (t.customer_id, t.t_dat, t.sales_channel)) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-09') - 1)
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=active_customers].evidence.change_pct:
+          abs: 0.006
+          sql: select 100 * ((select count(distinct t.customer_id) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16') / (select count(distinct t.customer_id) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-09') - 1)
+    targets: [sample, full]
+    notes: "A5 fires when a certified key metric falls 30% or more week over week; 2020-W11 to 2020-W12 is the first closure week. The % change is recomputed from silver for the four key metrics of the sales domain; the cause names the Store channel."
+  - id: gq_alerts_a5_only_closure_week_asof_2020_04_05
+    question: "Which weeks does A5 flag as of 2020-04-05 (only the first closure week)?"
+    tool: list_alerts
+    args: {"as_of": "2020-04-05"}
+    expect:
+      equals:
+        alerts[rule=A5,evidence.domain=sales,evidence.metric=sales].evidence.threshold_pct: -30.0
+        rules.A5.alerts: 4
+      contains:
+        alerts[*].id: A5:sales.sales.2020-W12
+      sum_vs:
+      - sum:
+        - rules.A5.alerts
+        op: eq
+        abs: 0
+        sql: select 4 * (select count(*) from (select (w13 / w12 - 1) as c1, (w14 / w13 - 1) as c2 from (select sum(price) filter (where date_trunc('week', t_dat) = date '2020-03-16') as w12, sum(price) filter (where date_trunc('week', t_dat) = date '2020-03-23') as w13, sum(price) filter (where date_trunc('week', t_dat) = date '2020-03-30') as w14 from silver.transactions)) where c1 > -0.30 and c2 > -0.30)
+    targets: [sample, full]
+    notes: "Four A5 alerts (the four sales key metrics; customer active_customers and product sales/units are the same business metrics and are reported once, in the sales domain), every one in 2020-W12: the sales drops in W13 and W14 are smaller than 30%, which the SQL confirms (the factor 4 only holds while those weekly drops stay under 30%)."
+  - id: gq_alerts_a9_online_share_shift_w12
+    question: "As of 2020-04-05, does A9 fire for the online share in 2020-W12, and how many percentage points?"
+    tool: list_alerts
+    args: {"as_of": "2020-04-05"}
+    covers: ["Q07"]
+    expect:
+      equals:
+        alerts[rule=A9,evidence.period=2020-W12].evidence.prev_period: 2020-W11
+        alerts[rule=A9,evidence.period=2020-W12].severity: critical
+      contains:
+        alerts[rule=A9,evidence.period=2020-W12].action: BR05
+        alerts[rule=A9,evidence.period=2020-W12].title: percentage points
+      sql_equals:
+        alerts[rule=A9,evidence.period=2020-W12].evidence.change_pp:
+          abs: 0.006
+          sql: select (select 100 * sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16') - (select 100 * sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-09')
+        alerts[rule=A9,evidence.period=2020-W12].evidence.share_pct:
+          abs: 0.006
+          sql: select (select 100 * sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16')
+        alerts[rule=A9,evidence.period=2020-W12].evidence.prev_share_pct:
+          abs: 0.006
+          sql: select (select 100 * sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-09')
+    targets: [sample, full]
+    notes: "A9 fires when the weekly online share moves more than 5 percentage points (critical from 15 pp). The BR05 caveat is carried in the action."
+  - id: gq_alerts_a9_second_shift_w13
+    question: "Does A9 also fire in 2020-W13 (the share keeps rising), and by how much?"
+    tool: list_alerts
+    args: {"as_of": "2020-04-05"}
+    expect:
+      equals:
+        alerts[rule=A9,evidence.period=2020-W13].evidence.prev_period: 2020-W12
+        alerts[rule=A9,evidence.period=2020-W13].severity: warning
+        rules.A9.alerts: 2
+      sql_equals:
+        alerts[rule=A9,evidence.period=2020-W13].evidence.change_pp:
+          abs: 0.006
+          sql: select (select 100 * sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-23') - (select 100 * sum(t.price) filter (where t.sales_channel = 'Online') / sum(t.price) from silver.transactions t where date_trunc('week', t.t_dat) = date '2020-03-16')
+    targets: [sample, full]
+    notes: "Two A9 alerts as of 2020-04-05 (W12 and W13); W14 moves less than 5 pp."
+  - id: gq_alerts_a8_status_asof_2020_04_05
+    question: "As of 2020-04-05, what is the status of A8 and how many daily anomalies are found?"
+    tool: list_alerts
+    args: {"as_of": "2020-04-05"}
+    expect:
+      equals:
+        rules.A8.status: ok
+        rules.A8.window_days: 28
+        rules.A8.min_observations: 14
+      sql_equals:
+        rules.A8.anomalies_found: |-
+          select 1 * ((with first_day as (select min(t_dat) as d0 from silver.transactions),
+          days as (select cast(g as date) as d from first_day, generate_series(d0, date '2020-04-05', interval 1 day) t(g)),
+          daily as (select d.d, coalesce(sum(t.price), 0) as v from days d left join silver.transactions t on t.t_dat = d.d group by 1),
+          z as (select d, v, avg(v) over w as mean, stddev_samp(v) over w as sd, count(*) over w as n
+                from daily window w as (order by d rows between 28 preceding and 1 preceding))
+          select count(*) from z where  d >= date '2020-04-05' - 55 and n >= 14 and sd > 0 and abs((v - mean) / sd) >= 3) + (with first_day as (select min(t_dat) as d0 from silver.transactions),
+          days as (select cast(g as date) as d from first_day, generate_series(d0, date '2020-04-05', interval 1 day) t(g)),
+          daily as (select d.d, coalesce(sum(case when t.price is not null then 1 else 0 end), 0) as v from days d left join silver.transactions t on t.t_dat = d.d group by 1),
+          z as (select d, v, avg(v) over w as mean, stddev_samp(v) over w as sd, count(*) over w as n
+                from daily window w as (order by d rows between 28 preceding and 1 preceding))
+          select count(*) from z where  d >= date '2020-04-05' - 55 and n >= 14 and sd > 0 and abs((v - mean) / sd) >= 3))
+    targets: [sample, full]
+    notes: "A8 (daily z-score >= 3 vs the trailing 28 days, at least 14 observations) recomputed on silver for sales and units over the 8-week scan. Counted once: sales and units appear in the sales and product domains but are one business metric (A8 de-duplicated to the sales domain)."
+  - id: gq_alerts_asof_2020_03_15_is_quiet_for_closure_rules
+    question: "As of 2020-03-15, before the closure, are A5 and A9 quiet and what does A8 report?"
+    tool: list_alerts
+    args: {"as_of": "2020-03-15"}
+    expect:
+      equals:
+        as_of_date: '2020-03-15'
+        rules.A5.alerts: 0
+        rules.A9.alerts: 0
+        rules.A8.status: ok
+        alerts[rule=A8,evidence.domain=sales,evidence.metric=sales].evidence.date: '2020-01-25'
+      not_contains:
+        alerts[*].rule: A5
+      sql_equals:
+        rules.A8.anomalies_found: |-
+          select 1 * ((with first_day as (select min(t_dat) as d0 from silver.transactions),
+          days as (select cast(g as date) as d from first_day, generate_series(d0, date '2020-03-15', interval 1 day) t(g)),
+          daily as (select d.d, coalesce(sum(t.price), 0) as v from days d left join silver.transactions t on t.t_dat = d.d group by 1),
+          z as (select d, v, avg(v) over w as mean, stddev_samp(v) over w as sd, count(*) over w as n
+                from daily window w as (order by d rows between 28 preceding and 1 preceding))
+          select count(*) from z where  d >= date '2020-03-15' - 55 and n >= 14 and sd > 0 and abs((v - mean) / sd) >= 3) + (with first_day as (select min(t_dat) as d0 from silver.transactions),
+          days as (select cast(g as date) as d from first_day, generate_series(d0, date '2020-03-15', interval 1 day) t(g)),
+          daily as (select d.d, coalesce(sum(case when t.price is not null then 1 else 0 end), 0) as v from days d left join silver.transactions t on t.t_dat = d.d group by 1),
+          z as (select d, v, avg(v) over w as mean, stddev_samp(v) over w as sd, count(*) over w as n
+                from daily window w as (order by d rows between 28 preceding and 1 preceding))
+          select count(*) from z where  d >= date '2020-03-15' - 55 and n >= 14 and sd > 0 and abs((v - mean) / sd) >= 3))
+    targets: [sample, full]
+    notes: "No week-over-week drop of 30% and no 5-point share shift before the closure. A8 still flags one winter day (2020-01-25); the count is recomputed independently."
+  - id: gq_alerts_a8_flagged_day_z_matches_silver
+    question: "What z-score does A8 give to 2020-01-25 for sales (as of 2020-03-15)?"
+    tool: list_alerts
+    args: {"as_of": "2020-03-15"}
+    expect:
+      sql_equals:
+        alerts[rule=A8,evidence.domain=sales,evidence.metric=sales].evidence.z:
+          abs: 0.006
+          sql: |-
+            with first_day as (select min(t_dat) as d0 from silver.transactions),
+            days as (select cast(g as date) as d from first_day, generate_series(d0, date '2020-03-15', interval 1 day) t(g)),
+            daily as (select d.d, coalesce(sum(t.price), 0) as v from days d left join silver.transactions t on t.t_dat = d.d group by 1),
+            z as (select d, v, avg(v) over w as mean, stddev_samp(v) over w as sd, count(*) over w as n
+                  from daily window w as (order by d rows between 28 preceding and 1 preceding))
+            select (v - mean) / sd from z where d = date '2020-01-25' and d >= date '2020-03-15' - 55 and n >= 14 and sd > 0 and abs((v - mean) / sd) >= 3
+        alerts[rule=A8,evidence.domain=sales,evidence.metric=sales].evidence.observations: select 28
+    targets: [sample, full]
+    notes: "z = (value - mean of the previous 28 days) / sample std; recomputed from silver (a missing day counts as 0)."
+  - id: gq_refuses_draft_metric_without_override
+    question: "Break down sales for 2020-W14 when the metric is draft and certification is required?"
+    tool: get_breakdown
+    args: {"metric": "sales", "period_type": "week", "period": "2020-W14", "dims": ["sales_channel"], "domain": "sales", "require_certified": true}
+    setup: {"draft": ["sales.sales"]}
+    expect:
+      raises: not certified
+    targets: [sample, full]
+    notes: "The runner forces sales.sales to draft in a TEMP copy of semantic/ (the real file is untouched); with certification required the tool must refuse and say the metric is draft."
+  - id: gq_refuses_draft_customer_metric_trend_without_override
+    question: "Weekly trend of a draft customer metric when certification is required?"
+    tool: get_trend
+    args: {"metric": "repeat_rate", "grain": "week", "start": "2020-03-02", "end": "2020-03-29", "domain": "customer", "require_certified": true}
+    setup: {"draft": ["customer.repeat_rate"]}
+    expect:
+      raises: not certified
+    targets: [sample, full]
+    notes: "Same gate for the customer domain (temp copy, repeat_rate forced to draft)."
+  - id: gq_describe_table_silver_articles
+    question: "What columns does silver.articles have and what do they mean?"
+    tool: describe_table
+    args: {"table": "silver.articles"}
+    expect:
+      keys: [table, description, columns, column_count, notes]
+      equals: {table: silver.articles}
+      any:
+      - path: columns
+        match: {column: article_id, type: varchar}
+      sql_equals:
+        column_count: "select count(*) from information_schema.columns where table_schema = 'silver' and table_name = 'articles'"
+    targets: [sample, full]
+    notes: "EXACT: the documented column count equals the column count of the table in the warehouse (independent of the dbt YAML); article_id is documented as varchar (text, leading zero)."
+  - id: gq_list_metrics_product
+    question: "Which product metrics exist, are they certified, and how fresh is the data?"
+    tool: list_metrics
+    args: {"domain": "product"}
+    expect:
+      keys: [domain, domains_available, data_through, period_types, metrics, dimensions]
+      equals: {domain: product}
+      contains: {domains_available: reco}
+      any:
+      - path: metrics
+        match: {id: top1pct_concentration, status: certified}
+      sql_equals:
+        data_through: "select cast(max(t_dat) as varchar) from silver.transactions"
+    targets: [sample, full]
+    notes: "EXACT: data_through equals the last transaction date in silver; the catalog lists the certified concentration metric."

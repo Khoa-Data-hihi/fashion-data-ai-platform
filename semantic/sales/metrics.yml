@@ -1,0 +1,270 @@
+# Sales semantic layer (docs/design.md 7.2). Metrics are computed from the sales marts; ratios are never stored.
+# Money is a price index, never currency (BR01). Net sales is not available.
+domain: sales
+tables:
+  period:  gold.mart_sales_metrics_period
+  daily:   gold.mart_sales_metrics_daily
+  periods: gold.mart_sales_period
+  status:  gold.mart_sales_data_status
+
+period_notes: |
+  How to query gold.mart_sales_metrics_period (one row per period x grid row):
+  1. Pick the period: period_type (ltd | week | month) plus period_label (e.g. '2020-W12', '2020-03') or a
+     period_start range. LTD is the single row set covering the whole data (2018-09-20 to as_of_date).
+  2. Pick the grid with the `breakdown` column. breakdown = '(All)' is the ONE total row of the period (every
+     dimension column is '(All)'). breakdown = '<dimension id>' holds one row per value of that single dimension,
+     the other seven dimension columns being '(All)'. Always filter on breakdown, never only on the value column.
+  3. One dimension at a time: combinations (e.g. channel x age band) are not stored. For a combination use the
+     daily mart, which carries sales_channel, index_group, garment_group, age_band and club_member_status
+     together, and only for additive metrics (sales, units, lines).
+  4. Never sum rows to get a total. The total row is computed from the base lines, so it is the only valid
+     total for non-additive metrics (active_customers; visits across product dimensions). Example: the sum of
+     active_customers over the two channels is greater than the total row because customers buy in both.
+  5. Visits are additive across weeks, months and the visit-level dimensions (sales_channel, age_band,
+     club_member_status), but NOT across index_group, product_group, garment_group, department, colour_group
+     (one visit counts in every value it touches).
+  6. Ratios (period_ratio) are computed at query time from the base columns of the SAME row: divide the sums
+     of numerator and denominator of the same period and breakdown row. Never average stored ratios.
+  7. Cite data_through and flag is_partial periods (BR06). Weeks are ISO weeks starting Monday.
+  8. Unmatched dimension values appear as '(unknown)' (articles / channel / club status) or 'Unknown' (age band).
+
+dimensions:
+  index_group:
+    column: index_group
+    label: Index group
+    total_value: "(All)"
+    synonyms: [index, assortment, division, department group]
+    values: ["Ladieswear", "Divided", "Menswear", "Sport", "Baby/Children"]
+    depends_on: [silver.articles.index_group_name]
+    in_daily_mart: true
+    description: "Top of the assortment hierarchy (Ladieswear, Divided, Menswear, Sport, Baby/Children)."
+  product_group:
+    column: product_group
+    label: Product group
+    total_value: "(All)"
+    synonyms: [product category, category]
+    depends_on: [silver.articles.product_group_name]
+    in_daily_mart: false
+    description: "Product group, broader than product type."
+  garment_group:
+    column: garment_group
+    label: Garment group
+    total_value: "(All)"
+    synonyms: [garment type, garment category]
+    depends_on: [silver.articles.garment_group_name]
+    in_daily_mart: true
+    description: "Garment group of the article."
+  department:
+    column: department
+    label: Department
+    total_value: "(All)"
+    synonyms: [dept]
+    depends_on: [silver.articles.department_name]
+    in_daily_mart: false
+    description: "Department of the article."
+  colour_group:
+    column: colour_group
+    label: Colour group
+    total_value: "(All)"
+    synonyms: [colour, color, color group]
+    depends_on: [silver.articles.colour_group_name]
+    in_daily_mart: false
+    description: "Colour group of the article."
+  sales_channel:
+    column: sales_channel
+    label: Channel
+    total_value: "(All)"
+    synonyms: [channel, store vs online, online vs store]
+    values: ["Store", "Online"]
+    depends_on: [silver.transactions.sales_channel]
+    in_daily_mart: true
+    description: "Store or Online. Mapping 1=Store, 2=Online is assumed (BR05)."
+  age_band:
+    column: age_band
+    label: Age band
+    total_value: "(All)"
+    synonyms: [age, age group, age bracket]
+    values: ["<25", "25-34", "35-44", "45-54", "55+", "Unknown"]
+    depends_on: [silver.customers.age_band]
+    in_daily_mart: true
+    description: "Customer age band (BR07); null age is Unknown."
+  club_member_status:
+    column: club_member_status
+    label: Club member status
+    total_value: "(All)"
+    synonyms: [club, club member, loyalty status, membership]
+    values: ["ACTIVE", "PRE-CREATE", "LEFT CLUB"]
+    depends_on: [silver.customers.club_member_status]
+    in_daily_mart: true
+    description: "Customer club status: ACTIVE, PRE-CREATE, LEFT CLUB."
+
+metrics:
+  sales:
+    kind: period_base
+    column: sales
+    daily_column: sales
+    label: "Sales (price index)"
+    unit: "price index"
+    formula: "SUM(transactions.price)"
+    depends_on: [silver.transactions.price, silver.transactions.t_dat]
+    additivity: additive
+    grain: [day, sales_channel, index_group, garment_group, age_band, club_member_status]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_sales_ltd_total..gq_two_dimensions_refused (16 passing)
+    description: "Gross sales: sum of the scaled price over transaction rows. Price index, not currency; compare relative changes only. Net sales is not available (BR01). Additive across days and across values of one dimension. Channel split depends on BR05."
+  units:
+    kind: period_base
+    column: units
+    daily_column: units
+    label: "Units"
+    unit: "units"
+    formula: "COUNT(transactions rows)"
+    depends_on: [silver.transactions.article_id, silver.transactions.t_dat]
+    additivity: additive
+    grain: [day, sales_channel, index_group, garment_group, age_band, club_member_status]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_units_ltd_total..gq_trend_month_by_index_group (12 passing)
+    description: "Units sold: number of transaction rows, one row per unit. Identical rows are real units and are never deduplicated. Additive."
+  lines:
+    kind: period_base
+    daily_only: true             # column exists only in the daily mart, not in the period mart
+    column: lines
+    daily_column: lines
+    label: "Sales lines"
+    unit: "lines"
+    formula: "COUNT(transactions rows)"
+    depends_on: [silver.transactions.article_id, silver.transactions.t_dat]
+    additivity: additive
+    grain: [day, sales_channel, index_group, garment_group, age_band, club_member_status]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_trend_month_by_index_group..gq_explain_lines (7 passing)
+    description: "Sales lines in the daily mart. Equals units because each source row is one unit; kept as its own column for the semantic layer. Prefer units for business questions."
+  visits:
+    kind: period_base
+    column: visits
+    label: "Visits"
+    unit: "visits"
+    formula: "COUNT(DISTINCT (customer_id, t_dat, sales_channel))"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat, silver.transactions.sales_channel]
+    additivity: non_additive
+    additive_across: [sales_channel, age_band, club_member_status]   # visit-level dimensions; NOT product dimensions
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_visits_ltd_total..gq_distinct_by_age_band_month_2020_04 (10 passing)
+    description: "Visits per BR04: one customer on one day in one channel (no basket or receipt id exists, so this is a proxy for a shopping trip). Additive across weeks and across sales_channel, age_band, club_member_status rows, but not across product dimension values (a visit counts in every value it touches). Use the total row for the all-product number. Not available in the daily mart."
+  active_customers:
+    kind: period_base
+    column: active_customers
+    label: "Active customers"
+    unit: "customers"
+    formula: "COUNT(DISTINCT transactions.customer_id)"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat]
+    additivity: non_additive
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_active_customers_ltd_total..gq_daily_non_additive_refused (13 passing)
+    description: "Distinct customers with at least one purchase in the period and dimension value (BR02, period flavour; the 90-day rolling flavour is a separate metric). Cannot be summed across periods or segments: the total row is not the sum of the values."
+  online_sales:
+    kind: period_base
+    column: online_sales
+    label: "Online sales (price index)"
+    unit: "price index"
+    formula: "SUM(transactions.price) WHERE sales_channel = 'Online'"
+    depends_on: [silver.transactions.price, silver.transactions.sales_channel]
+    additivity: additive
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_online_sales_ltd_total..gq_additive_by_sales_channel_week_closure (9 passing)
+    description: "Part of sales on the Online channel (BR01 gross, price index). Depends on the channel mapping 2=Online, which is assumed and unconfirmed (BR05). online_sales + store_sales = sales. Additive across weeks and across values of one dimension; the daily mart has no channel-split sales column, so it is exposed through the period mart only (no daily_column)."
+  store_sales:
+    kind: period_base
+    column: store_sales
+    label: "Store sales (price index)"
+    unit: "price index"
+    formula: "SUM(transactions.price) WHERE sales_channel = 'Store'"
+    depends_on: [silver.transactions.price, silver.transactions.sales_channel]
+    additivity: additive
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_store_sales_ltd_total..gq_additive_by_sales_channel_week_closure (9 passing)
+    description: "Part of sales on the Store channel (BR01 gross, price index). Depends on the assumed channel mapping 1=Store (BR05). online_sales + store_sales = sales. Period mart only."
+  avg_item_price:
+    kind: period_ratio
+    numerator: sales
+    denominator: units
+    label: "Average item price (price index)"
+    unit: "price index"
+    formula: "sales / units"
+    depends_on: [silver.transactions.price]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_avg_item_price_ltd_total..gq_ratios_by_sales_channel_week_closure (9 passing)
+    description: "Sales divided by units, in price index per unit (BR01). A ratio: do not sum or average across rows; recompute from the row's sales and units."
+  items_per_visit:
+    kind: period_ratio
+    numerator: units
+    denominator: visits
+    label: "Items per visit"
+    unit: "units per visit"
+    formula: "units / visits"
+    depends_on: [silver.transactions.article_id, silver.transactions.customer_id, silver.transactions.t_dat, silver.transactions.sales_channel]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_items_per_visit_ltd_total..gq_ratios_by_sales_channel_week_closure (9 passing)
+    description: "Units divided by visits (BR04). A basket-size proxy because the data has no basket id. A ratio: do not sum."
+  visits_per_customer:
+    kind: period_ratio
+    numerator: visits
+    denominator: active_customers
+    label: "Visits per customer"
+    unit: "visits per customer"
+    formula: "visits / active_customers"
+    depends_on: [silver.transactions.customer_id, silver.transactions.t_dat, silver.transactions.sales_channel]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_visits_per_customer_ltd_total..gq_ratios_by_sales_channel_week_closure (9 passing)
+    description: "Visits divided by active customers (BR04, BR02): how often an active customer shops in the period. Visits and customers use the same row, so product-dimension rows divide a visit count that is not additive; read each row alone. Do not sum."
+  sales_per_customer:
+    kind: period_ratio
+    numerator: sales
+    denominator: active_customers
+    label: "Sales per active customer (price index)"
+    unit: "price index"
+    formula: "sales / active_customers"
+    depends_on: [silver.transactions.price, silver.transactions.customer_id]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_sales_per_customer_ltd_total..gq_ratios_by_sales_channel_week_closure (9 passing)
+    description: "Sales divided by active customers (BR01 gross price index, BR02 active). Not currency. A ratio: do not sum."
+  online_share:
+    kind: period_ratio
+    numerator: online_sales
+    denominator: sales
+    label: "Online share of sales"
+    unit: "%"
+    percent: true
+    formula: "online_sales / sales"
+    depends_on: [silver.transactions.price, silver.transactions.sales_channel]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_online_share_ltd_total..gq_explain_online_share (10 passing)
+    description: "Online sales divided by sales, both in price index (BR01). Depends on the channel mapping 2=Online, assumed and unconfirmed (BR05); say so when reporting. Computed as a fraction; percent: true means display x 100. Do not sum or average across rows."
+  store_share:
+    kind: period_ratio
+    numerator: store_sales
+    denominator: sales
+    label: "Store share of sales"
+    unit: "%"
+    percent: true
+    formula: "store_sales / sales"
+    depends_on: [silver.transactions.price, silver.transactions.sales_channel]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_store_share_ltd_total..gq_ratios_by_sales_channel_week_closure (9 passing)
+    description: "Store sales divided by sales, both in price index (BR01). Equals 1 - online_share. Depends on the assumed channel mapping 1=Store (BR05). Fraction; percent: true means display x 100."

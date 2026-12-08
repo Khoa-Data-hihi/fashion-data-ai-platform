@@ -1,0 +1,10 @@
+# Optional user-provided annotations for the Trends chart (docs/design.md section 12). EMPTY BY DEFAULT.
+# The platform ships no event of its own: an outside fact (a lockdown, a campaign, a store closure) is not in the data,
+# so only the people who run the portal add them here, and the portal labels each one "annotation, not from the data".
+# Format (all dates ISO; `end` is optional for a single day):
+#   events:
+#     - start: 2020-03-16
+#       end: 2020-06-01
+#       label: "Example label"
+#       note: "Where this fact comes from"
+events: []

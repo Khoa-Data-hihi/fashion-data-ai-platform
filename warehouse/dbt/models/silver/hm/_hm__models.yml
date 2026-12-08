@@ -1,0 +1,393 @@
+# Silver data definitions (docs/design.md 7.1). Every column: description, data_type, meta.business_name.
+# Relationship tests are severity warn: silver is 1:1 with a frozen external source, so orphan keys are a
+# data-quality finding to report, not a reason to stop the build.
+version: 2
+models:
+- name: transactions
+  description: One row per unit sold. Identical rows are several units of the same article in one visit; never deduplicate.
+    Rows are not filtered and no row id is added.
+  meta:
+    grain: one row per unit sold
+    source_file: transactions_train.csv
+    owner: data
+  columns:
+  - name: t_dat
+    data_type: date
+    description: Purchase date (day only, no time of day).
+    meta:
+      business_name: Purchase date
+      source_column: t_dat
+    data_tests:
+    - not_null
+  - name: customer_id
+    data_type: varchar
+    description: Customer key, a 64-character pseudonymised hash from the source. Links to customers.customer_id.
+    meta:
+      business_name: Customer
+      source_column: customer_id
+      pii: pseudonymised
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('customers')
+          field: customer_id
+        config:
+          severity: warn
+  - name: article_id
+    data_type: varchar
+    description: Article key kept as text because it carries a leading zero. Links to articles.article_id.
+    meta:
+      business_name: Article
+      source_column: article_id
+      caveat: Never cast to integer; the leading zero is significant.
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('articles')
+          field: article_id
+        config:
+          severity: warn
+  - name: price
+    data_type: double
+    description: Scaled price of one unit sold. Not real currency.
+    meta:
+      business_name: Unit price (scaled index)
+      source_column: price
+      unit: price index
+      caveat: Compare relative changes only; never label as EUR or USD (BR01). Prices are scaled by the source; sums are totals of scaled prices.
+    data_tests:
+    - not_null
+  - name: sales_channel_id
+    data_type: integer
+    description: Raw sales channel code from the source (1 or 2).
+    meta:
+      business_name: Sales channel code
+      source_column: sales_channel_id
+      allowed_values:
+      - 1
+      - 2
+      caveat: Undocumented in the source; code meaning is BR05 and still unconfirmed.
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - 1
+          - 2
+  - name: sales_channel
+    data_type: varchar
+    description: Store or Online, mapped from sales_channel_id through the seed ref_sales_channel.
+    meta:
+      business_name: Sales channel
+      source_column: sales_channel_id
+      allowed_values:
+      - Store
+      - Online
+      caveat: Mapping is BR05 and still unconfirmed by profiling; swap the seed if the reverse holds.
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - Store
+          - Online
+- name: customers
+  description: One row per customer, typed from customers.csv with an age band (BR07) and boolean flags for the
+    nullable FN and Active fields.
+  meta:
+    grain: one row per customer
+    source_file: customers.csv
+    owner: data
+  columns:
+  - name: customer_id
+    data_type: varchar
+    description: Customer key, a 64-character pseudonymised hash. One row per customer.
+    meta:
+      business_name: Customer
+      source_column: customer_id
+      pii: pseudonymised
+    data_tests:
+    - not_null
+    - unique
+  - name: fn
+    data_type: double
+    description: 'Source FN field: 1.0 when present, null otherwise. Meaning is not documented by the source.'
+    meta:
+      business_name: FN (raw)
+      source_column: FN
+      caveat: Undocumented; prefer fn_flag.
+      pii: false
+  - name: active
+    data_type: double
+    description: 'Source Active field: 1.0 when present, null otherwise. Meaning is not documented by the source.'
+    meta:
+      business_name: Active (raw)
+      source_column: Active
+      caveat: Undocumented; not the BR02 active-customer definition. Prefer active_flag.
+      pii: false
+  - name: fn_flag
+    data_type: boolean
+    description: True when the source FN field is not null.
+    meta:
+      business_name: FN flag
+      source_column: derived
+      caveat: Derived from null-ness of FN; business meaning undocumented.
+    data_tests:
+    - not_null
+  - name: active_flag
+    data_type: boolean
+    description: True when the source Active field is not null.
+    meta:
+      business_name: Active flag (source)
+      source_column: derived
+      caveat: Not the BR02 active-customer definition, which is purchase-based.
+    data_tests:
+    - not_null
+  - name: club_member_status
+    data_type: varchar
+    description: Club membership status, trimmed and upper-cased; null stays null.
+    meta:
+      business_name: Club member status
+      source_column: club_member_status
+      allowed_values:
+      - ACTIVE
+      - PRE-CREATE
+      - LEFT CLUB
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - ACTIVE
+          - PRE-CREATE
+          - LEFT CLUB
+  - name: fashion_news_frequency
+    data_type: varchar
+    description: How often the customer receives fashion news, trimmed and upper-cased; null stays null.
+    meta:
+      business_name: Fashion news frequency
+      source_column: fashion_news_frequency
+      allowed_values:
+      - NONE
+      - REGULARLY
+      - MONTHLY
+    data_tests:
+    - accepted_values:
+        arguments:
+          values:
+          - NONE
+          - REGULARLY
+          - MONTHLY
+  - name: age
+    data_type: integer
+    description: Customer age in years as reported in the source; null when missing.
+    meta:
+      business_name: Age
+      source_column: age
+      unit: years
+      caveat: Contains nulls; not validated for plausibility.
+      pii: pseudonymised
+  - name: age_band
+    data_type: varchar
+    description: Age group per BR07; null age maps to Unknown.
+    meta:
+      business_name: Age band
+      source_column: derived
+      allowed_values:
+      - <25
+      - 25-34
+      - 35-44
+      - 45-54
+      - 55+
+      - Unknown
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - <25
+          - 25-34
+          - 35-44
+          - 45-54
+          - 55+
+          - Unknown
+  - name: postal_code
+    data_type: varchar
+    description: Hashed postal code from the source.
+    meta:
+      business_name: Postal code (hashed)
+      source_column: postal_code
+      caveat: Hash only; cannot be mapped to a place.
+      pii: pseudonymised
+- name: articles
+  description: One row per article (product variant) with its product hierarchy, colour attributes and free-text
+    description.
+  meta:
+    grain: one row per article
+    source_file: articles.csv
+    owner: data
+  columns:
+  - name: article_id
+    data_type: varchar
+    description: Article key kept as text because it carries a leading zero. One row per article.
+    meta:
+      business_name: Article
+      source_column: article_id
+      caveat: Never cast to integer; the leading zero is significant.
+    data_tests:
+    - not_null
+    - unique
+  - name: product_code
+    data_type: integer
+    description: Product code; several articles (for example colour variants) can share one product.
+    meta:
+      business_name: Product code
+      source_column: product_code
+  - name: prod_name
+    data_type: varchar
+    description: Product name.
+    meta:
+      business_name: Product name
+      source_column: prod_name
+  - name: product_type_no
+    data_type: integer
+    description: Numeric code of the product type.
+    meta:
+      business_name: Product type code
+      source_column: product_type_no
+  - name: product_type_name
+    data_type: varchar
+    description: Product type, for example a garment kind.
+    meta:
+      business_name: Product type
+      source_column: product_type_name
+  - name: product_group_name
+    data_type: varchar
+    description: Product group, a broader level than product type.
+    meta:
+      business_name: Product group
+      source_column: product_group_name
+  - name: graphical_appearance_no
+    data_type: integer
+    description: Numeric code of the graphical appearance (pattern or print).
+    meta:
+      business_name: Graphical appearance code
+      source_column: graphical_appearance_no
+  - name: graphical_appearance_name
+    data_type: varchar
+    description: Graphical appearance (pattern or print) name.
+    meta:
+      business_name: Graphical appearance
+      source_column: graphical_appearance_name
+  - name: colour_group_code
+    data_type: integer
+    description: Numeric code of the colour group.
+    meta:
+      business_name: Colour group code
+      source_column: colour_group_code
+  - name: colour_group_name
+    data_type: varchar
+    description: Colour group name.
+    meta:
+      business_name: Colour group
+      source_column: colour_group_name
+  - name: perceived_colour_value_id
+    data_type: integer
+    description: Numeric code of the perceived colour value (lightness level).
+    meta:
+      business_name: Perceived colour value code
+      source_column: perceived_colour_value_id
+  - name: perceived_colour_value_name
+    data_type: varchar
+    description: Perceived colour value name (lightness level).
+    meta:
+      business_name: Perceived colour value
+      source_column: perceived_colour_value_name
+  - name: perceived_colour_master_id
+    data_type: integer
+    description: Numeric code of the perceived master colour.
+    meta:
+      business_name: Perceived master colour code
+      source_column: perceived_colour_master_id
+  - name: perceived_colour_master_name
+    data_type: varchar
+    description: Perceived master colour name.
+    meta:
+      business_name: Perceived master colour
+      source_column: perceived_colour_master_name
+  - name: department_no
+    data_type: integer
+    description: Numeric code of the department.
+    meta:
+      business_name: Department code
+      source_column: department_no
+  - name: department_name
+    data_type: varchar
+    description: Department name.
+    meta:
+      business_name: Department
+      source_column: department_name
+  - name: index_code
+    data_type: varchar
+    description: Single-letter code of the index (assortment).
+    meta:
+      business_name: Index code
+      source_column: index_code
+  - name: index_name
+    data_type: varchar
+    description: Index (assortment) name.
+    meta:
+      business_name: Index
+      source_column: index_name
+  - name: index_group_no
+    data_type: integer
+    description: Numeric code of the index group.
+    meta:
+      business_name: Index group code
+      source_column: index_group_no
+  - name: index_group_name
+    data_type: varchar
+    description: Index group, the top level of the assortment hierarchy; ordered by the seed ref_index_group_order.
+    meta:
+      business_name: Index group
+      source_column: index_group_name
+    data_tests:
+    - not_null
+    - relationships:
+        arguments:
+          to: ref('ref_index_group_order')
+          field: index_group_name
+        config:
+          severity: warn
+  - name: section_no
+    data_type: integer
+    description: Numeric code of the section.
+    meta:
+      business_name: Section code
+      source_column: section_no
+  - name: section_name
+    data_type: varchar
+    description: Section name.
+    meta:
+      business_name: Section
+      source_column: section_name
+  - name: garment_group_no
+    data_type: integer
+    description: Numeric code of the garment group.
+    meta:
+      business_name: Garment group code
+      source_column: garment_group_no
+  - name: garment_group_name
+    data_type: varchar
+    description: Garment group name.
+    meta:
+      business_name: Garment group
+      source_column: garment_group_name
+  - name: detail_desc
+    data_type: varchar
+    description: Free-text product description, trimmed; null when missing.
+    meta:
+      business_name: Detail description
+      source_column: detail_desc
+      caveat: Free text; may be null and is not normalised.

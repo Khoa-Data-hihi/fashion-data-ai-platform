@@ -1,0 +1,155 @@
+# Reco semantic layer (docs/design.md 7.2, section 10). Offline evaluation of the recommendation baselines; stored measures only.
+# EXCEPTION: the reco domain has NO daily mart (three marts), so `tables.daily` is intentionally omitted. The loader
+# must accept a domain without a daily table (app-engineer). Every metric is non_additive and none has a daily_column.
+# All results on the SYNTHETIC sample validate tooling only; they say nothing about real recommendation quality.
+domain: reco
+tables:
+  period:  gold.mart_reco_metrics_period
+  periods: gold.mart_reco_period
+  status:  gold.mart_reco_data_status
+
+period_notes: |
+  How to query gold.mart_reco_metrics_period (one row per evaluation run x model x breakdown row):
+  1. Periods are EVALUATION RUNS, not calendar periods: period_type is always 'validation_window' (the 7-day hold-out
+     window of a run). There is no daily grain, no week/month/LTD, and no 'previous period' of the same kind, so
+     time-comparison RCA (why did X change between two periods) does not apply. To compare models or segments, query
+     the SAME run (same run_id / period_label) and compare rows. period_label is 'YYYY-MM-DD..YYYY-MM-DD'.
+  2. Train/validation window: models train on transactions up to the cutoff 2020-09-15 and are scored on the
+     validation window 2020-09-16..2020-09-22 (7 days). The serving run (train up to 2020-09-22, predict the next
+     7 days) has no evaluation rows, since its window is in the future.
+  3. Always pick a concrete `model` (popularity, age_band_popularity, repurchase, bought_together, blend). There is NO
+     cross-model total row: a query returns one row per model, and measures of different models are never summed or
+     averaged.
+  4. Pick the grid with the `breakdown` column. breakdown = '(All)' is the model's overall row (every dimension column
+     is '(All)'). breakdown = 'age_band' | 'activity_level' | 'customer_type' holds one row per value of that single
+     dimension, the other two dimension columns being '(All)'. Always filter on breakdown. One dimension at a time:
+     combinations are not stored.
+  5. MAP@12 (Kaggle definition): per customer, AP@12 = sum of precision@r over the ranks r (1..12) where the
+     recommendation is a purchased article, divided by min(12, number of distinct purchased articles). MAP@12 is the
+     mean AP@12 over customers with at least one purchase in the validation window; customers without a purchase are
+     left out, and a customer with purchases but no recommendations scores 0. Values are in [0, 1].
+  6. All measures are stored, non-additive and computed in Python (reco.evaluate): never sum or average them across
+     rows, segments or models. Only customers_evaluated adds up across the segments of ONE dimension (the sum equals
+     the '(All)' row of the same model); it never adds up across models (same customers) or runs.
+  7. lift_vs_popularity_map = map_at_12 / map_at_12 of the popularity model in the same run, breakdown and segment
+     (1 for popularity, NULL when the popularity MAP is 0). Never aggregate it; recompute from map_at_12 if regrouping.
+  8. repurchase_share can be NULL: it is undefined for segments or models where no recommended slot can be a repurchase
+     (for example customers without history, segment 'new', or a segment with no recommendations). Report NULL as
+     'not applicable', never as 0.
+  9. Cite data_through (as-of date of the run). The tables are empty on a fresh warehouse until the evaluation has been
+     run (gold.mart_reco_data_status shows row counts and freshness). The sample is SYNTHETIC data: results validate
+     the tooling only.
+
+dimensions:
+  model:
+    column: model
+    label: Model
+    total_value: "(All)"   # contract value only: the reco marts have NO '(All)' model row
+    synonyms: [recommender, baseline, algorithm, recommendation model]
+    values: ["popularity", "age_band_popularity", "repurchase", "bought_together", "blend"]
+    depends_on: [gold.mart_reco_metrics_period.model]
+    in_daily_mart: false
+    always_present: true   # every row carries a model; there is no cross-model total row
+    description: "Recommendation model evaluated. Always a concrete model, never a total: a query returns one row per model and measures are never summed across models."
+  age_band:
+    column: age_band
+    label: Age band
+    total_value: "(All)"
+    synonyms: [age, age group, age bracket]
+    values: ["<25", "25-34", "35-44", "45-54", "55+", "Unknown"]
+    depends_on: [gold.mart_reco_metrics_period.age_band, gold.mart_reco_metrics_period.breakdown]
+    in_daily_mart: false
+    description: "Age band of the evaluated customers (BR07). Used with breakdown = 'age_band'; '(All)' on every other breakdown row."
+  activity_level:
+    column: activity_level
+    label: Activity level
+    total_value: "(All)"
+    synonyms: [activity, customer activity, activity segment, recency segment]
+    values: ["active_frequent", "active_light", "lapsed", "new"]
+    depends_on: [gold.mart_reco_metrics_period.activity_level, gold.mart_reco_metrics_period.breakdown]
+    in_daily_mart: false
+    description: "Purchase activity of the customer at the cutoff date (2020-09-15): new = no earlier purchase, lapsed = last purchase more than 90 days before the cutoff (BR02 window), active_frequent = active with at least 4 distinct purchase days in the last 365 days, active_light = the other active customers. Used with breakdown = 'activity_level'."
+  customer_type:
+    column: customer_type
+    label: Customer type
+    total_value: "(All)"
+    synonyms: [new vs existing, customer novelty, new or existing customer]
+    values: ["existing", "new"]
+    depends_on: [gold.mart_reco_metrics_period.customer_type, gold.mart_reco_metrics_period.breakdown]
+    in_daily_mart: false
+    description: "Customer type at the cutoff date: existing = has purchase history before the cutoff, new = none (cold start). Used with breakdown = 'customer_type'."
+
+metrics:
+  customers_evaluated:
+    kind: period_base
+    column: customers_evaluated
+    label: "Customers evaluated"
+    unit: "customers"
+    formula: "COUNT(DISTINCT customer_id) over customers with at least one purchase in the validation window (reco.reco_eval.customers)"
+    depends_on: [gold.mart_reco_metrics_period.customers_evaluated]
+    additivity: non_additive
+    additive_across: [age_band, activity_level, customer_type]
+    grain: [period, model, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_reco_popularity_overall..gq_reco_blend_by_customer_type (30 passing; independent silver re-derivation for all 5 models x 4 breakdowns: gq_reco_<model>_<grid>)
+    description: "Customers with at least one purchase in the validation window (2020-09-16..2020-09-22) who were scored. Adds up across the segments of ONE dimension (the sum equals the '(All)' row of the same model) but never across models (same customers) or runs. Synthetic sample: tooling validation only."
+  map_at_12:
+    kind: period_base
+    column: map_at_12
+    label: "MAP@12"
+    unit: "score 0-1"
+    formula: "mean over evaluated customers of AP@12; AP@12 = sum of precision@r over hit ranks r in 1..12 / min(12, distinct purchased articles) (reco.reco_eval.map_at_12)"
+    depends_on: [gold.mart_reco_metrics_period.map_at_12]
+    additivity: non_additive
+    grain: [period, model, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_reco_popularity_overall..gq_reco_blend_by_customer_type (36 passing; independent silver re-derivation for all 5 models x 4 breakdowns: gq_reco_<model>_<grid>)
+    description: "Mean average precision at 12 (Kaggle definition) over customers with at least one purchase in the validation window; models train on data up to the cutoff 2020-09-15 and are scored on 2020-09-16..2020-09-22. A customer with purchases but no recommendations scores 0; customers without purchases are excluded. In [0, 1]. Non-additive: never sum or average across rows, segments or models. Results on the SYNTHETIC sample validate tooling only."
+  recall_at_12:
+    kind: period_base
+    column: recall_at_12
+    label: "Recall@12"
+    unit: "score 0-1"
+    formula: "mean over evaluated customers of distinct hits in the top 12 / distinct purchased articles (reco.reco_eval.recall_at_12)"
+    depends_on: [gold.mart_reco_metrics_period.recall_at_12]
+    additivity: non_additive
+    grain: [period, model, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_reco_popularity_overall..gq_reco_blend_by_customer_type (28 passing; independent silver re-derivation for all 5 models x 4 breakdowns: gq_reco_<model>_<grid>)
+    description: "Share of the articles purchased in the validation window (2020-09-16..2020-09-22) that appear in the 12 recommendations (distinct hits over distinct purchased articles, not capped at 12), in [0, 1]. Non-additive. Synthetic sample: tooling validation only."
+  coverage:
+    kind: period_base
+    column: coverage
+    label: "Coverage"
+    unit: "score 0-1"
+    formula: "distinct articles recommended at least once / articles in the catalogue (reco.reco_eval.coverage)"
+    depends_on: [gold.mart_reco_metrics_period.coverage]
+    additivity: non_additive
+    grain: [period, model, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_reco_popularity_overall..gq_reco_blend_by_customer_type (27 passing; independent silver re-derivation for all 5 models x 4 breakdowns: gq_reco_<model>_<grid>)
+    description: "Share of the catalogue that the model recommends at least once over the evaluated population of the row, in [0, 1]. A distinct-count share, so non-additive: segments overlap in the articles they show. Synthetic sample: tooling validation only."
+  repurchase_share:
+    kind: period_base
+    column: repurchase_share
+    label: "Repurchase share"
+    unit: "score 0-1"
+    formula: "recommended slots that are articles the customer bought before the cutoff / recommended slots (reco.reco_eval.repurchase_share)"
+    depends_on: [gold.mart_reco_metrics_period.repurchase_share]
+    additivity: non_additive
+    grain: [period, model, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_reco_popularity_overall..gq_reco_blend_by_customer_type (28 passing; independent silver re-derivation for all 5 models x 4 breakdowns: gq_reco_<model>_<grid>)
+    description: "Share of the recommended slots that are articles the customer already bought before the cutoff 2020-09-15, in [0, 1]. NULL when undefined: no recommended slot can be a repurchase (customers without history, segment 'new', or a segment with no recommendations); report NULL as not applicable, never 0. Non-additive. Synthetic sample: tooling validation only."
+  lift_vs_popularity_map:
+    kind: period_base
+    column: lift_vs_popularity_map
+    label: "Lift vs popularity (MAP)"
+    unit: "ratio"
+    formula: "map_at_12 / map_at_12 of the popularity model in the same run, breakdown and segment (computed in dbt from reco.reco_eval.map_at_12)"
+    depends_on: [gold.mart_reco_metrics_period.lift_vs_popularity_map]
+    additivity: non_additive
+    grain: [period, model, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_reco_popularity_overall..gq_reco_blend_by_customer_type (26 passing; independent silver re-derivation for all 5 models x 4 breakdowns: gq_reco_<model>_<grid>)
+    description: "How many times the MAP@12 of the model exceeds the MAP@12 of the popularity baseline on the same customers (1 for popularity itself; NULL when the popularity MAP is 0). A stored ratio of non-additive measures: never aggregate it; recompute from map_at_12 when regrouping. Synthetic sample: tooling validation only."

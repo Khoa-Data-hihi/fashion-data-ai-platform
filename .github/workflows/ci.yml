@@ -1,0 +1,96 @@
+name: ci
+
+# Builds the whole platform from a fresh clone on the committed SYNTHETIC sample. No Kaggle key, no
+# Anthropic key, no cloud account. The real H&M data is never used in CI (Kaggle rules).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  FDP_TARGET: sample
+  PYTHONUTF8: "1"
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups --all-extras
+      - name: Lint
+        run: uv run ruff check .
+      - name: Unit tests (no data, no network)
+        run: uv run pytest tests/unit -q
+      - name: Agent setup, docs and semantic files are consistent
+        run: |
+          uv run python agentic/tools/check_agent_setup.py
+          uv run python agentic/tools/check_docs.py
+          uv run python scripts/check_semantic_files.py
+      - name: Airflow DAG compiles
+        run: uv run python -m py_compile warehouse/orchestration/airflow/dags/fdp_build_pipeline.py
+
+  build-and-test:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups --all-extras
+      - name: Cache the local embedding model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/fastembed
+          key: fastembed-bge-small-v1.5
+      - name: Create the warehouse folder
+        run: mkdir -p warehouse/db
+      - name: dbt build (silver, gold, marts, tests)
+        run: uv run dbt build --project-dir warehouse/dbt --profiles-dir warehouse/dbt --target sample
+      - name: Recommendations, then a full build again
+        # Full (not -s tag:reco): run_results.json must describe the whole project, because the data-health
+        # report cites it and alert A2 reads it.
+        run: |
+          uv run python -m reco.baselines
+          uv run python -m reco.evaluate
+          uv run dbt build --project-dir warehouse/dbt --profiles-dir warehouse/dbt --target sample
+      - name: Lineage document matches the dbt project
+        run: uv run python scripts/build_lineage_doc.py --check
+      - name: Interrupted pipeline recovers without duplicates (two throw-away warehouses)
+        run: uv run python scripts/resume_test.py
+      - name: Data definitions cover every column
+        run: uv run python scripts/check_definitions.py
+      - name: Semantic layer matches the warehouse
+        run: uv run python -m fdp_mcp.server --check
+      - name: Search index
+        run: uv run python -m rag.build_index
+      - name: Review-desk reports re-check their evidence
+        run: uv run python -m fdp_mcp.reports check --all
+      - name: Integration tests and golden questions
+        run: uv run pytest tests/integration -q -m integration
+      - name: Portal UI tests
+        run: |
+          uv run playwright install --with-deps chromium
+          uv run pytest tests/ui -q
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portal-screenshots
+          path: var/screenshots/
+          if-no-files-found: ignore
+
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,17 @@
+# Question: Why did the online share of sales (online_sales / sales) change between two periods?
+# Method: online_share is a ratio, so analyze_rca must use a mix-vs-rate split, never sum segment shares.
+#   mix  = the segment's weight in total sales moved; rate = online share inside the segment moved.
+# Data limits: channel mapping assumed 1=Store, 2=Online (BR05), pending Phase 0 confirmation.
+# Sales is gross price index (BR01). No web/session data, so "traffic" cannot be separated from "conversion".
+# No region branch. Descriptive only, not causal.
+id: why_online_share_changed
+question: Why did online share change between two periods?
+root_metric: online_share
+decompose:   # online_share = online_sales / sales; sales = store_sales + online_sales
+  - store_sales
+  - online_sales
+branches:
+  - {by: index_group,         question: "Which index group shifted most towards online (mix vs rate)?"}
+  - {by: age_band,            question: "Which age band shifted most towards online?"}
+  - {by: club_member_status,  question: "Was the shift among club members or non-members?"}
+stop_when: a branch explains at least 80% of the change, or depth reaches 3

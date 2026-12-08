@@ -1,0 +1,651 @@
+# Customer marts (docs/design.md 7.4): contract enforced, every column defined. Two extra tables (cohort / lifecycle) are not part of the four-mart contract but also have a contract.
+version: 2
+models:
+- name: mart_customer_period
+  description: 'Period catalogue of the customer domain: LTD (data start to as_of_date), every ISO week and every calendar month. Same logic as
+    mart_sales_period (macro period_catalogue).'
+  meta:
+    grain: one row per period (ltd, week, month)
+    owner: data
+    domain: customer
+  columns:
+  - name: period_type
+    data_type: varchar
+    description: 'Kind of period: ltd, week or month.'
+    meta:
+      business_name: Period type
+      unit: text
+      allowed_values:
+      - ltd
+      - week
+      - month
+    data_tests:
+    - not_null
+  - name: period_label
+    data_type: varchar
+    description: 'Readable period: ''LTD'', ISO week ''2020-W12'' or month ''2020-03''.'
+    meta:
+      business_name: Period label
+      unit: text
+    data_tests:
+    - not_null
+  - name: period_sort
+    data_type: integer
+    description: 'Sort key inside period_type: 0 for LTD, iso_year*100+iso_week for weeks, year*100+month for months.'
+    meta:
+      business_name: Period sort
+      unit: number
+    data_tests:
+    - not_null
+  - name: period_start
+    data_type: date
+    description: First calendar day of the period (Monday for weeks, day 1 for months, data start for LTD).
+    meta:
+      business_name: Period start
+      unit: date
+    data_tests:
+    - not_null
+  - name: period_end
+    data_type: date
+    description: Last day of the period, capped at as_of_date.
+    meta:
+      business_name: Period end
+      unit: date
+    data_tests:
+    - not_null
+  - name: is_partial
+    data_type: boolean
+    description: 'True when the data does not cover the whole period: it ends after as_of_date or starts before the data start (BR06).'
+    meta:
+      business_name: Is partial
+      unit: flag
+      caveat: True for the first and the last period when incomplete (2018-W38 starts before the data, the final week/month ends at the as-of
+        date); LTD is never partial. Compare partial periods with care.
+    data_tests:
+    - not_null
+  - name: data_through
+    data_type: date
+    description: Last day covered by the data (= as_of_date, 2020-09-22).
+    meta:
+      business_name: Data through
+      unit: date
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true
+- name: mart_customer_metrics_period
+  description: One row per period x grid row. The grid is ONE total row (breakdown '(All)', every dimension '(All)') plus, for each of the four
+    customer dimensions, one row per value with the other dimensions '(All)' (one at a time). EVERY row is computed from visits and the customer
+    profile, never by summing other rows. Each customer has one value per dimension, so counts add up across the values of one dimension (exact
+    tie) but never across periods. Ratios (repeat_rate, new_share, omnichannel_share, sales_per_customer, returning share) are NOT stored; compute
+    them at query time. Depends on int_customer__visits, int_customer__profile (fact_visit, dim_customer) and mart_customer_period.
+  meta:
+    grain: one row per period x (total row | dimension x value)
+    owner: data
+    domain: customer
+  columns:
+  - name: period_type
+    data_type: varchar
+    description: 'Kind of period: ltd, week or month.'
+    meta:
+      business_name: Period type
+      unit: text
+      allowed_values:
+      - ltd
+      - week
+      - month
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - ltd
+          - week
+          - month
+  - name: period_label
+    data_type: varchar
+    description: 'Readable period: ''LTD'', ISO week ''2020-W12'' or month ''2020-03''.'
+    meta:
+      business_name: Period label
+      unit: text
+    data_tests:
+    - not_null
+  - name: period_sort
+    data_type: integer
+    description: 'Sort key inside period_type: 0 for LTD, iso_year*100+iso_week for weeks, year*100+month for months.'
+    meta:
+      business_name: Period sort
+      unit: number
+    data_tests:
+    - not_null
+  - name: period_start
+    data_type: date
+    description: First calendar day of the period (Monday for weeks, day 1 for months, data start for LTD).
+    meta:
+      business_name: Period start
+      unit: date
+    data_tests:
+    - not_null
+  - name: period_end
+    data_type: date
+    description: Last day of the period, capped at as_of_date.
+    meta:
+      business_name: Period end
+      unit: date
+    data_tests:
+    - not_null
+  - name: is_partial
+    data_type: boolean
+    description: 'True when the data does not cover the whole period: it ends after as_of_date or starts before the data start (BR06).'
+    meta:
+      business_name: Is partial
+      unit: flag
+      caveat: True for the first and the last period when incomplete (2018-W38 starts before the data, the final week/month ends at the as-of
+        date); LTD is never partial. Compare partial periods with care.
+    data_tests:
+    - not_null
+  - name: data_through
+    data_type: date
+    description: Last day covered by the data (= as_of_date, 2020-09-22).
+    meta:
+      business_name: Data through
+      unit: date
+    data_tests:
+    - not_null
+  - name: breakdown
+    data_type: varchar
+    description: 'Which grid the row belongs to: ''(All)'' for the one total row, otherwise the name of the single dimension that is split on
+      this row.'
+    meta:
+      business_name: Breakdown
+      unit: text
+      allowed_values:
+      - (All)
+      - age_band
+      - club_member_status
+      - fashion_news_frequency
+      - preferred_channel
+      caveat: 'Used by test mart_has_total_row: exactly one total row per period.'
+    data_tests:
+    - not_null
+    - mart_has_total_row
+  - name: age_band
+    data_type: varchar
+    description: Value of dim_customer.age_band (BR07) of the customer; 'Unknown' for a null age. '(All)' = not split by this dimension.
+    meta:
+      business_name: Age band
+      unit: text
+      allowed_values:
+      - <25
+      - 25-34
+      - 35-44
+      - 45-54
+      - 55+
+      - Unknown
+      - (All)
+      caveat: 'One dimension at a time: only the row of breakdown = ''age_band'' (or the total row) has a value here; never sum rows across breakdowns.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - <25
+          - 25-34
+          - 35-44
+          - 45-54
+          - 55+
+          - Unknown
+          - (All)
+  - name: club_member_status
+    data_type: varchar
+    description: Value of dim_customer.club_member_status of the customer; '(unknown)' when missing. '(All)' = not split by this dimension.
+    meta:
+      business_name: Club member status
+      unit: text
+      allowed_values:
+      - ACTIVE
+      - PRE-CREATE
+      - LEFT CLUB
+      - (unknown)
+      - (All)
+      caveat: 'One dimension at a time: only the row of breakdown = ''club_member_status'' (or the total row) has a value here; never sum rows
+        across breakdowns.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - ACTIVE
+          - PRE-CREATE
+          - LEFT CLUB
+          - (unknown)
+          - (All)
+  - name: fashion_news_frequency
+    data_type: varchar
+    description: Value of dim_customer.fashion_news_frequency of the customer; '(unknown)' when missing. '(All)' = not split by this dimension.
+    meta:
+      business_name: Fashion news frequency
+      unit: text
+      allowed_values:
+      - NONE
+      - REGULARLY
+      - MONTHLY
+      - (unknown)
+      - (All)
+      caveat: 'One dimension at a time: only the row of breakdown = ''fashion_news_frequency'' (or the total row) has a value here; never sum
+        rows across breakdowns.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - NONE
+          - REGULARLY
+          - MONTHLY
+          - (unknown)
+          - (All)
+  - name: preferred_channel
+    data_type: varchar
+    description: 'Channel the customer mostly buys in, over the whole data: share of store visits (BR04) above preferred_channel_both_max (0.6)
+      -> ''store'', below preferred_channel_both_min (0.4) -> ''online'', otherwise (40-60%) ''both''. ''(All)'' = not split by this dimension.'
+    meta:
+      business_name: Preferred channel
+      unit: text
+      allowed_values:
+      - store
+      - online
+      - both
+      - (All)
+      caveat: 'One dimension at a time: only the row of breakdown = ''preferred_channel'' (or the total row) has a value here; never sum rows
+        across breakdowns. Static trait over the whole history (looks ahead of the period), not ''as of'' the period.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - store
+          - online
+          - both
+          - (All)
+  - name: active_customers
+    data_type: bigint
+    description: Distinct customers with at least one purchase in the period (BR02).
+    meta:
+      business_name: Active customers
+      unit: count
+      caveat: 'Non-additive across periods (distinct customers); adds up across the values of ONE dimension (each customer has one value). '
+    data_tests:
+    - not_null
+  - name: new_customers
+    data_type: bigint
+    description: Active customers whose first purchase seen in the data falls in the period AND is reportable (first purchase on/after new_customer_start_date,
+      BR03).
+    meta:
+      business_name: New customers
+      unit: count
+      caveat: Non-additive across periods (distinct customers); adds up across the values of ONE dimension (each customer has one value). 0 before
+        the 2019-03 reporting start.
+    data_tests:
+    - not_null
+  - name: new_customers_unreported
+    data_type: bigint
+    description: Active customers whose first purchase falls in the period but before the BR03 reporting start (probably existing customers).
+      Lets new + returning + unreported = active.
+    meta:
+      business_name: New customers (warm-up, not reported)
+      unit: count
+      caveat: Do not report as new customers (BR03).
+    data_tests:
+    - not_null
+  - name: returning_customers
+    data_type: bigint
+    description: Active customers in the period whose first purchase seen in the data is before the period start.
+    meta:
+      business_name: Returning customers
+      unit: count
+      caveat: Non-additive across periods (distinct customers); adds up across the values of ONE dimension (each customer has one value). LTD
+        has none (its start is the data start).
+    data_tests:
+    - not_null
+  - name: repeat_customers
+    data_type: bigint
+    description: Active customers with at least min_visits_for_repeat (2) visits in the period (BR10, visits per BR04).
+    meta:
+      business_name: Repeat customers
+      unit: count
+      caveat: Non-additive across periods (distinct customers); adds up across the values of ONE dimension (each customer has one value). repeat_rate
+        = repeat_customers / active_customers at query time.
+    data_tests:
+    - not_null
+  - name: active_customers_90d
+    data_type: bigint
+    description: Customers with at least one purchase in the window (period_end - active_window_days, period_end], rolling (BR02), independent
+      of the period length.
+    meta:
+      business_name: Active customers (90 days)
+      unit: count
+      caveat: Non-additive across periods and not limited to customers active in the period; adds up across one dimension.
+    data_tests:
+    - not_null
+  - name: lapsed_customers
+    data_type: bigint
+    description: Customers who purchased at least once up to period_end but not in the window (period_end - lapsed_window_days, period_end] (BR09).
+    meta:
+      business_name: Lapsed customers
+      unit: count
+      caveat: Evaluated at period_end; non-additive across periods; adds up across one dimension.
+    data_tests:
+    - not_null
+  - name: omnichannel_customers
+    data_type: bigint
+    description: Active customers with visits in both channels (Store and Online) in the period.
+    meta:
+      business_name: Omnichannel customers
+      unit: count
+      caveat: 'Non-additive across periods (distinct customers); adds up across the values of ONE dimension (each customer has one value). '
+    data_tests:
+    - not_null
+  - name: store_only_customers
+    data_type: bigint
+    description: Active customers whose visits in the period are all in Store.
+    meta:
+      business_name: Store-only customers
+      unit: count
+      caveat: 'Non-additive across periods (distinct customers); adds up across the values of ONE dimension (each customer has one value). '
+    data_tests:
+    - not_null
+  - name: online_only_customers
+    data_type: bigint
+    description: Active customers whose visits in the period are all Online.
+    meta:
+      business_name: Online-only customers
+      unit: count
+      caveat: 'Non-additive across periods (distinct customers); adds up across the values of ONE dimension (each customer has one value). '
+    data_tests:
+    - not_null
+  - name: visits
+    data_type: bigint
+    description: 'Visits (BR04) of the customers in the row: customer x day x channel. Additive across periods and across the values of one dimension.'
+    meta:
+      business_name: Visits
+      unit: count
+    data_tests:
+    - not_null
+  - name: sales
+    data_type: double
+    description: Gross sales (sum of price) of the customers in the row. Additive across periods and across the values of one dimension.
+    meta:
+      business_name: Sales (price index)
+      unit: price index
+      caveat: Not currency (BR01). Prices are scaled by the source; compare relative changes only.
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true
+- name: mart_customer_metrics_daily
+  description: 'Additive measures by day and the four customer dimensions (age_band, club_member_status, fashion_news_frequency, preferred_channel).
+    No ''(All)'' rows: totals are sums. Only additive measures (new_customers, visits, sales, units); distinct-customer measures live in the period
+    mart.'
+  meta:
+    grain: one row per day x age band x club status x news frequency x preferred channel (days with visits)
+    owner: data
+    domain: customer
+  columns:
+  - name: date_day
+    data_type: date
+    description: Calendar day of the visit.
+    meta:
+      business_name: Date
+      unit: date
+    data_tests:
+    - not_null
+  - name: age_band
+    data_type: varchar
+    description: Value of dim_customer.age_band (BR07) of the customer; 'Unknown' for a null age.
+    meta:
+      business_name: Age band
+      unit: text
+      allowed_values:
+      - <25
+      - 25-34
+      - 35-44
+      - 45-54
+      - 55+
+      - Unknown
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - <25
+          - 25-34
+          - 35-44
+          - 45-54
+          - 55+
+          - Unknown
+    - mart_no_total_rows
+  - name: club_member_status
+    data_type: varchar
+    description: Value of dim_customer.club_member_status of the customer; '(unknown)' when missing.
+    meta:
+      business_name: Club member status
+      unit: text
+      allowed_values:
+      - ACTIVE
+      - PRE-CREATE
+      - LEFT CLUB
+      - (unknown)
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - ACTIVE
+          - PRE-CREATE
+          - LEFT CLUB
+          - (unknown)
+    - mart_no_total_rows
+  - name: fashion_news_frequency
+    data_type: varchar
+    description: Value of dim_customer.fashion_news_frequency of the customer; '(unknown)' when missing.
+    meta:
+      business_name: Fashion news frequency
+      unit: text
+      allowed_values:
+      - NONE
+      - REGULARLY
+      - MONTHLY
+      - (unknown)
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - NONE
+          - REGULARLY
+          - MONTHLY
+          - (unknown)
+    - mart_no_total_rows
+  - name: preferred_channel
+    data_type: varchar
+    description: 'Channel the customer mostly buys in, over the whole data: share of store visits (BR04) above preferred_channel_both_max (0.6)
+      -> ''store'', below preferred_channel_both_min (0.4) -> ''online'', otherwise (40-60%) ''both''.'
+    meta:
+      business_name: Preferred channel
+      unit: text
+      allowed_values:
+      - store
+      - online
+      - both
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - store
+          - online
+          - both
+    - mart_no_total_rows
+  - name: new_customers
+    data_type: bigint
+    description: Customers whose reportable first purchase (BR03) is on this day. Additive over date and every dimension of this mart.
+    meta:
+      business_name: New customers
+      unit: count
+      caveat: 0 before the BR03 reporting start. sales_channel is not a grain of this mart on purpose (a first-day customer can buy in both channels).
+    data_tests:
+    - not_null
+  - name: visits
+    data_type: bigint
+    description: Visits (BR04) on the day. Additive.
+    meta:
+      business_name: Visits
+      unit: count
+    data_tests:
+    - not_null
+  - name: sales
+    data_type: double
+    description: Gross sales (sum of price) on the day. Additive.
+    meta:
+      business_name: Sales (price index)
+      unit: price index
+      caveat: Not currency (BR01).
+    data_tests:
+    - not_null
+  - name: units
+    data_type: bigint
+    description: Units sold (lines of the visits). Additive.
+    meta:
+      business_name: Units
+      unit: count
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true
+- name: mart_customer_data_status
+  description: Freshness (latest_at = true max transaction date) and row counts per source table of the customer domain; as_of_date is the frozen
+    clock, latest_at <= as_of_date.
+  meta:
+    grain: one row per source table
+    owner: data
+    domain: customer
+  columns:
+  - name: source
+    data_type: varchar
+    description: Source table name.
+    meta:
+      business_name: Source
+      unit: text
+      allowed_values:
+      - transactions
+      - customers
+    data_tests:
+    - not_null
+    - unique
+  - name: latest_at
+    data_type: date
+    description: 'Freshness: the true latest transaction date max(t_dat) of transactions. For customers and articles (no date) it equals the as-of
+      date. It is <= as_of_date; do not confuse with as_of_date, the frozen clock.'
+    meta:
+      business_name: Latest at
+      unit: date
+    data_tests:
+    - not_null
+  - name: row_count
+    data_type: bigint
+    description: Rows of the silver table of that source.
+    meta:
+      business_name: Row count
+      unit: count
+    data_tests:
+    - not_null
+  - name: as_of_date
+    data_type: date
+    description: Frozen clock (var as_of_date, 2020-09-22), a constant; the data may end earlier (see latest_at).
+    meta:
+      business_name: As-of date
+      unit: date
+    data_tests:
+    - not_null
+  - name: gold_table
+    data_type: varchar
+    description: Gold table built from the source (fact_sales_line, dim_customer).
+    meta:
+      business_name: Gold table
+      unit: text
+  - name: gold_row_count
+    data_type: bigint
+    description: Rows of that gold table; equals row_count (flags, not filters).
+    meta:
+      business_name: Gold row count
+      unit: count
+  config:
+    contract:
+      enforced: true
+- name: mart_customer_cohort
+  description: 'EXTRA table, not part of the four-mart contract: first-purchase cohorts for retention curves. One row per reportable cohort month
+    x months_since_first (0 .. as-of month), zero-activity months included. Retention is computed at query time (active_customers / cohort_size).'
+  meta:
+    grain: one row per cohort_month x months_since_first
+    owner: data
+    domain: customer
+    contract_scope: extra table (not one of the four marts)
+  columns:
+  - name: cohort_month
+    data_type: date
+    description: First day of the month of the customers' first purchase. Only reportable cohorts (first purchase on/after new_customer_start_date,
+      BR03).
+    meta:
+      business_name: Cohort month
+      unit: date
+    data_tests:
+    - not_null
+  - name: months_since_first
+    data_type: integer
+    description: 'Calendar months since the cohort month: 0 = the cohort month itself.'
+    meta:
+      business_name: Months since first purchase
+      unit: months
+    data_tests:
+    - not_null
+  - name: cohort_size
+    data_type: bigint
+    description: Customers in the cohort. Repeats on every row of the cohort.
+    meta:
+      business_name: Cohort size
+      unit: count
+      caveat: Never sum over months_since_first; at months_since_first = 0 it equals active_customers.
+    data_tests:
+    - not_null
+  - name: active_customers
+    data_type: bigint
+    description: Cohort customers with a purchase in the calendar month cohort_month + months_since_first. 0 when none.
+    meta:
+      business_name: Active customers
+      unit: count
+      caveat: Retention = active_customers / cohort_size, computed at query time.
+    data_tests:
+    - not_null
+  - name: sales
+    data_type: double
+    description: Gross sales (sum of price) of the cohort in that calendar month.
+    meta:
+      business_name: Sales (price index)
+      unit: price index
+      caveat: Not currency (BR01).
+    data_tests:
+    - not_null
+  - name: is_partial
+    data_type: boolean
+    description: True when that calendar month ends after as_of_date (an unfinished month looks like a drop).
+    meta:
+      business_name: Is partial
+      unit: flag
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true

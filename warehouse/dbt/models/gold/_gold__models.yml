@@ -1,0 +1,570 @@
+# Gold shared dims and facts: data definitions (docs/design.md 7.1). Every column has description, data_type, meta.business_name.
+version: 2
+models:
+- name: dim_date
+  description: Calendar of every day from the first day of the data to as_of_date (2020-09-22, frozen clock). ISO weeks start
+    on Monday (BR06).
+  meta:
+    grain: one row per calendar day
+    owner: data
+    domain: shared
+  columns:
+  - name: date_day
+    data_type: date
+    description: The calendar day.
+    meta:
+      business_name: Date
+      unit: date
+    data_tests:
+    - not_null
+    - unique
+  - name: iso_year
+    data_type: integer
+    description: ISO year of the day; differs from the calendar year around 1 January.
+    meta:
+      business_name: ISO year
+      unit: year
+  - name: iso_week
+    data_type: integer
+    description: ISO week number (1-53) within the ISO year.
+    meta:
+      business_name: ISO week
+      unit: week number
+  - name: iso_week_label
+    data_type: varchar
+    description: ISO year and week as 'YYYY-Www', for example 2020-W12. Same label as period_label of weekly marts.
+    meta:
+      business_name: ISO week label
+      unit: text
+      caveat: Use iso_year, not the calendar year, to build week labels.
+  - name: week_start
+    data_type: date
+    description: Monday of the ISO week that contains the day (BR06).
+    meta:
+      business_name: Week start
+      unit: date
+    data_tests: &id001
+    - not_null
+  - name: week_end
+    data_type: date
+    description: Sunday of the ISO week; may be after as_of_date for the last week.
+    meta:
+      business_name: Week end
+      unit: date
+  - name: month_start
+    data_type: date
+    description: First day of the calendar month.
+    meta:
+      business_name: Month start
+      unit: date
+  - name: month_label
+    data_type: varchar
+    description: Calendar month as 'YYYY-MM', for example 2020-03. Same label as period_label of monthly marts.
+    meta:
+      business_name: Month label
+      unit: text
+  - name: is_week_complete
+    data_type: boolean
+    description: True when week_end is on or before as_of_date; the data runs through the whole week.
+    meta:
+      business_name: Week complete
+      unit: flag
+      caveat: The first week is also incomplete because the data starts mid-week; this flag looks at the end only.
+  - name: is_month_complete
+    data_type: boolean
+    description: True when the last day of the month is on or before as_of_date.
+    meta:
+      business_name: Month complete
+      unit: flag
+- name: dim_customer
+  description: 'Silver customers plus purchase history from fact_sales_line. Flags, not filters: customers who never bought
+    stay in the table with a NULL first purchase.'
+  meta:
+    grain: one row per customer
+    owner: data
+    domain: shared
+  columns:
+  - name: customer_id
+    data_type: varchar
+    description: Customer key, a 64-character pseudonymised hash. One row per customer. (Copied from silver.customers.)
+    meta:
+      business_name: Customer
+      source_column: customer_id
+      pii: pseudonymised
+      unit: text
+    data_tests:
+    - not_null
+    - unique
+  - name: fn
+    data_type: double
+    description: 'Source FN field: 1.0 when present, null otherwise. Meaning is not documented by the source. (Copied from
+      silver.customers.)'
+    meta:
+      business_name: FN (raw)
+      source_column: FN
+      caveat: Undocumented; prefer fn_flag.
+      pii: false
+      unit: flag
+  - name: active
+    data_type: double
+    description: 'Source Active field: 1.0 when present, null otherwise. Meaning is not documented by the source. (Copied
+      from silver.customers.)'
+    meta:
+      business_name: Active (raw)
+      source_column: Active
+      caveat: Undocumented; not the BR02 active-customer definition. Prefer active_flag.
+      pii: false
+      unit: flag
+  - name: fn_flag
+    data_type: boolean
+    description: True when the source FN field is not null. (Copied from silver.customers.)
+    meta:
+      business_name: FN flag
+      source_column: derived
+      caveat: Derived from null-ness of FN; business meaning undocumented.
+      unit: flag
+  - name: active_flag
+    data_type: boolean
+    description: True when the source Active field is not null. (Copied from silver.customers.)
+    meta:
+      business_name: Active flag (source)
+      source_column: derived
+      caveat: Not the BR02 active-customer definition, which is purchase-based.
+      unit: flag
+  - name: club_member_status
+    data_type: varchar
+    description: Club membership status, trimmed and upper-cased; null stays null. (Copied from silver.customers.)
+    meta:
+      business_name: Club member status
+      source_column: club_member_status
+      allowed_values:
+      - ACTIVE
+      - PRE-CREATE
+      - LEFT CLUB
+      unit: text
+  - name: fashion_news_frequency
+    data_type: varchar
+    description: How often the customer receives fashion news, trimmed and upper-cased; null stays null. (Copied from silver.customers.)
+    meta:
+      business_name: Fashion news frequency
+      source_column: fashion_news_frequency
+      allowed_values:
+      - NONE
+      - REGULARLY
+      - MONTHLY
+      unit: text
+  - name: age
+    data_type: integer
+    description: Customer age in years as reported in the source; null when missing. (Copied from silver.customers.)
+    meta:
+      business_name: Age
+      source_column: age
+      unit: years
+      caveat: Contains nulls; not validated for plausibility.
+      pii: pseudonymised
+  - name: age_band
+    data_type: varchar
+    description: Age group per BR07; null age maps to Unknown. (Copied from silver.customers.)
+    meta:
+      business_name: Age band
+      source_column: derived
+      allowed_values:
+      - <25
+      - 25-34
+      - 35-44
+      - 45-54
+      - 55+
+      - Unknown
+      unit: text
+  - name: postal_code
+    data_type: varchar
+    description: Hashed postal code from the source. (Copied from silver.customers.)
+    meta:
+      business_name: Postal code (hashed)
+      source_column: postal_code
+      caveat: Hash only; cannot be mapped to a place.
+      pii: pseudonymised
+      unit: text
+  - name: first_purchase_date
+    data_type: date
+    description: Day of the customer's first purchase in the data; NULL when the customer has no purchase.
+    meta:
+      business_name: First purchase date
+      unit: date
+      caveat: Data starts 2018-09-20, so 'first' means first seen in the data (BR03).
+  - name: last_purchase_date
+    data_type: date
+    description: Day of the customer's latest purchase in the data; NULL when the customer has no purchase.
+    meta:
+      business_name: Last purchase date
+      unit: date
+  - name: purchase_line_count
+    data_type: bigint
+    description: Number of sales lines (units) the customer bought over the whole data; 0 when none.
+    meta:
+      business_name: Purchase lines
+      unit: count
+  - name: is_new_customer_reportable
+    data_type: boolean
+    description: True when the first purchase is on or after the new-customer start date (var new_customer_start_date,
+      BR03, month granularity). False for customers without purchase.
+    meta:
+      business_name: New customer (reportable)
+      unit: flag
+      caveat: Reported from 2019-03-01; warm-up of about 5.5-6 months after the data start 2018-09-20 (month granularity). Earlier first purchases are mostly existing customers (BR03).
+  - name: cohort_month
+    data_type: date
+    description: First day of the month of the first purchase; NULL when no purchase.
+    meta:
+      business_name: Cohort month
+      unit: date
+- name: dim_article
+  description: Silver articles plus first sale from fact_sales_line (BR08 launch date). Never-sold articles stay with NULL
+    first sale.
+  meta:
+    grain: one row per article
+    owner: data
+    domain: shared
+  columns:
+  - name: article_id
+    data_type: varchar
+    description: Article key kept as text because it carries a leading zero. One row per article. (Copied from silver.articles.)
+    meta:
+      business_name: Article
+      source_column: article_id
+      caveat: Never cast to integer; the leading zero is significant.
+      unit: text
+    data_tests:
+    - not_null
+    - unique
+  - name: product_code
+    data_type: integer
+    description: Product code; several articles (for example colour variants) can share one product. (Copied from silver.articles.)
+    meta:
+      business_name: Product code
+      source_column: product_code
+      unit: code
+  - name: prod_name
+    data_type: varchar
+    description: Product name. (Copied from silver.articles.)
+    meta:
+      business_name: Product name
+      source_column: prod_name
+      unit: text
+  - name: product_type_no
+    data_type: integer
+    description: Numeric code of the product type. (Copied from silver.articles.)
+    meta:
+      business_name: Product type code
+      source_column: product_type_no
+      unit: code
+  - name: product_type_name
+    data_type: varchar
+    description: Product type, for example a garment kind. (Copied from silver.articles.)
+    meta:
+      business_name: Product type
+      source_column: product_type_name
+      unit: text
+  - name: product_group_name
+    data_type: varchar
+    description: Product group, a broader level than product type. (Copied from silver.articles.)
+    meta:
+      business_name: Product group
+      source_column: product_group_name
+      unit: text
+  - name: graphical_appearance_no
+    data_type: integer
+    description: Numeric code of the graphical appearance (pattern or print). (Copied from silver.articles.)
+    meta:
+      business_name: Graphical appearance code
+      source_column: graphical_appearance_no
+      unit: code
+  - name: graphical_appearance_name
+    data_type: varchar
+    description: Graphical appearance (pattern or print) name. (Copied from silver.articles.)
+    meta:
+      business_name: Graphical appearance
+      source_column: graphical_appearance_name
+      unit: text
+  - name: colour_group_code
+    data_type: integer
+    description: Numeric code of the colour group. (Copied from silver.articles.)
+    meta:
+      business_name: Colour group code
+      source_column: colour_group_code
+      unit: code
+  - name: colour_group_name
+    data_type: varchar
+    description: Colour group name. (Copied from silver.articles.)
+    meta:
+      business_name: Colour group
+      source_column: colour_group_name
+      unit: text
+  - name: perceived_colour_value_id
+    data_type: integer
+    description: Numeric code of the perceived colour value (lightness level). (Copied from silver.articles.)
+    meta:
+      business_name: Perceived colour value code
+      source_column: perceived_colour_value_id
+      unit: code
+  - name: perceived_colour_value_name
+    data_type: varchar
+    description: Perceived colour value name (lightness level). (Copied from silver.articles.)
+    meta:
+      business_name: Perceived colour value
+      source_column: perceived_colour_value_name
+      unit: text
+  - name: perceived_colour_master_id
+    data_type: integer
+    description: Numeric code of the perceived master colour. (Copied from silver.articles.)
+    meta:
+      business_name: Perceived master colour code
+      source_column: perceived_colour_master_id
+      unit: code
+  - name: perceived_colour_master_name
+    data_type: varchar
+    description: Perceived master colour name. (Copied from silver.articles.)
+    meta:
+      business_name: Perceived master colour
+      source_column: perceived_colour_master_name
+      unit: text
+  - name: department_no
+    data_type: integer
+    description: Numeric code of the department. (Copied from silver.articles.)
+    meta:
+      business_name: Department code
+      source_column: department_no
+      unit: code
+  - name: department_name
+    data_type: varchar
+    description: Department name. (Copied from silver.articles.)
+    meta:
+      business_name: Department
+      source_column: department_name
+      unit: text
+  - name: index_code
+    data_type: varchar
+    description: Single-letter code of the index (assortment). (Copied from silver.articles.)
+    meta:
+      business_name: Index code
+      source_column: index_code
+      unit: text
+  - name: index_name
+    data_type: varchar
+    description: Index (assortment) name. (Copied from silver.articles.)
+    meta:
+      business_name: Index
+      source_column: index_name
+      unit: text
+  - name: index_group_no
+    data_type: integer
+    description: Numeric code of the index group. (Copied from silver.articles.)
+    meta:
+      business_name: Index group code
+      source_column: index_group_no
+      unit: code
+  - name: index_group_name
+    data_type: varchar
+    description: Index group, the top level of the assortment hierarchy; ordered by the seed ref_index_group_order. (Copied
+      from silver.articles.)
+    meta:
+      business_name: Index group
+      source_column: index_group_name
+      unit: text
+  - name: section_no
+    data_type: integer
+    description: Numeric code of the section. (Copied from silver.articles.)
+    meta:
+      business_name: Section code
+      source_column: section_no
+      unit: code
+  - name: section_name
+    data_type: varchar
+    description: Section name. (Copied from silver.articles.)
+    meta:
+      business_name: Section
+      source_column: section_name
+      unit: text
+  - name: garment_group_no
+    data_type: integer
+    description: Numeric code of the garment group. (Copied from silver.articles.)
+    meta:
+      business_name: Garment group code
+      source_column: garment_group_no
+      unit: code
+  - name: garment_group_name
+    data_type: varchar
+    description: Garment group name. (Copied from silver.articles.)
+    meta:
+      business_name: Garment group
+      source_column: garment_group_name
+      unit: text
+  - name: detail_desc
+    data_type: varchar
+    description: Free-text product description, trimmed; null when missing. (Copied from silver.articles.)
+    meta:
+      business_name: Detail description
+      source_column: detail_desc
+      caveat: Free text; may be null and is not normalised.
+      unit: text
+  - name: first_sale_date
+    data_type: date
+    description: Day of the article's first sale in the data; NULL when it never sold.
+    meta:
+      business_name: First sale date
+      unit: date
+      caveat: Launch date proxy (BR08); wrong for articles launched before the data starts.
+  - name: first_sale_week
+    data_type: date
+    description: Monday of the ISO week of first_sale_date; NULL when never sold.
+    meta:
+      business_name: First sale week
+      unit: date
+  - name: is_launch_censored
+    data_type: boolean
+    description: True when the first sale falls within launch_warmup_weeks (8) weeks of the data start, so the real launch
+      is probably earlier (BR08). False for never-sold articles.
+    meta:
+      business_name: Launch censored
+      unit: flag
+      caveat: Exclude these articles from lifecycle metrics (BR08).
+- name: fact_sales_line
+  description: 'One row per silver.transactions row (one unit sold). No deduplication and no filter: row count and SUM(price)
+    equal silver.transactions. Gross sales only (BR01).'
+  meta:
+    grain: one row per unit sold
+    owner: data
+    domain: shared
+  columns:
+  - name: date_day
+    data_type: date
+    description: Purchase date (silver t_dat).
+    meta:
+      business_name: Purchase date
+      unit: date
+    data_tests: *id001
+  - name: customer_id
+    data_type: varchar
+    description: Customer key; links to dim_customer.customer_id.
+    meta:
+      business_name: Customer
+      unit: text
+      pii: pseudonymised
+    data_tests: *id001
+  - name: article_id
+    data_type: varchar
+    description: Article key as text (leading zero); links to dim_article.article_id.
+    meta:
+      business_name: Article
+      unit: text
+      caveat: Never cast to integer.
+    data_tests: *id001
+  - name: price
+    data_type: double
+    description: Scaled price of one unit.
+    meta:
+      business_name: Unit price (scaled index)
+      unit: price index
+      caveat: Not currency; gross, no discount or refund fields exist (BR01). Prices are scaled by the source (no currency); sums are totals of scaled prices, so compare relative changes only.
+    data_tests: *id001
+  - name: sales_channel
+    data_type: varchar
+    description: Channel name from the seed ref_sales_channel (BR05).
+    meta:
+      business_name: Sales channel
+      unit: text
+      caveat: Mapping 1=Store, 2=Online is assumed (BR05).
+      allowed_values:
+      - Store
+      - Online
+  - name: is_online
+    data_type: boolean
+    description: True only when sales_channel is 'Online' (BR05); false for Store and for an unmapped channel. Use is_store for Store.
+    meta:
+      business_name: Is online
+      unit: flag
+  - name: is_store
+    data_type: boolean
+    description: True only when sales_channel is 'Store' (BR05); false for Online and for an unmapped channel.
+    meta:
+      business_name: Is store
+      unit: flag
+      caveat: is_online + is_store = 1 on every line unless the channel id is unmapped (then both are false and sales_channel is '(unknown)' in the marts); silver stops the build on unmapped ids.
+  - name: iso_week_start
+    data_type: date
+    description: Monday of the ISO week of the purchase (BR06).
+    meta:
+      business_name: ISO week start
+      unit: date
+  - name: month_start
+    data_type: date
+    description: First day of the calendar month of the purchase.
+    meta:
+      business_name: Month start
+      unit: date
+  - name: visit_key
+    data_type: varchar
+    description: 'Deterministic md5 of customer_id, date_day and sales_channel: the visit this line belongs to (BR04).'
+    meta:
+      business_name: Visit key
+      unit: text
+    data_tests: *id001
+- name: fact_visit
+  description: 'Visits (BR04): one customer on one day in one channel, because the data has no basket or receipt id.'
+  meta:
+    grain: one row per customer x day x sales channel
+    owner: data
+    domain: shared
+  columns:
+  - name: visit_key
+    data_type: varchar
+    description: Deterministic md5 of customer_id, date_day and sales_channel; unique per visit.
+    meta:
+      business_name: Visit key
+      unit: text
+    data_tests:
+    - not_null
+    - unique
+  - name: customer_id
+    data_type: varchar
+    description: Customer key; links to dim_customer.customer_id.
+    meta:
+      business_name: Customer
+      unit: text
+      pii: pseudonymised
+    data_tests: *id001
+  - name: date_day
+    data_type: date
+    description: Day of the visit.
+    meta:
+      business_name: Visit date
+      unit: date
+    data_tests: *id001
+  - name: sales_channel
+    data_type: varchar
+    description: Channel of the visit.
+    meta:
+      business_name: Sales channel
+      unit: text
+      allowed_values:
+      - Store
+      - Online
+  - name: lines
+    data_type: bigint
+    description: Number of sales lines (units) in the visit.
+    meta:
+      business_name: Lines
+      unit: count
+  - name: sales
+    data_type: double
+    description: Sum of price over the visit's lines.
+    meta:
+      business_name: Visit sales (price index)
+      unit: price index
+      caveat: Not currency (BR01). Prices are scaled by the source (no currency); sums are totals of scaled prices, so compare relative changes only.
+  - name: article_count
+    data_type: bigint
+    description: Number of distinct articles in the visit.
+    meta:
+      business_name: Distinct articles
+      unit: count

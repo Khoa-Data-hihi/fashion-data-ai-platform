@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fashion Data Platform</title>
+<meta name="description" content="Weekly analytics portal for a fashion retailer (synthetic sample data).">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/charts.css">
+<link rel="stylesheet" href="css/pages-a.css">
+<link rel="stylesheet" href="css/pages-b.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="shell">
+  <header class="topbar">
+    <button type="button" class="topbar__menu" id="nav-toggle" aria-expanded="false" aria-controls="sidebar">Menu</button>
+    <a class="topbar__brand" href="#/overview">Fashion Data Platform</a>
+    <div class="topbar__pick">
+      <label class="sr-only" for="page-pick">Go to page</label>
+      <select id="page-pick" class="topbar__select"></select>
+    </div>
+  </header>
+  <div class="sidebar" id="sidebar">
+    <a class="sidebar__brand" href="#/overview">Fashion Data Platform</a>
+    <nav class="sidebar__nav" id="tab-nav" aria-label="Main"></nav>
+  </div>
+  <div class="sidebar-scrim" id="nav-scrim" hidden></div>
+  <main class="page" id="main" tabindex="-1">
+    <div id="page-header"></div>
+    <div id="data-banner"></div>
+    <div id="filters"></div>
+    <div id="page-body" class="page-body"></div>
+    <noscript><p class="banner banner--error">This portal needs JavaScript.</p></noscript>
+  </main>
+</div>
+<script src="js/state.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/charts.js"></script>
+<!-- Page modules: one file per tab. Each registers window.Pages['<slug>']. -->
+<script src="js/pages/overview.js"></script>
+<script src="js/pages/trends.js"></script>
+<script src="js/pages/customers.js"></script>
+<script src="js/pages/products.js"></script>
+<script src="js/pages/recommendations.js"></script>
+<script src="js/pages/question-board.js"></script>
+<script src="js/pages/review-desk.js"></script>
+<script src="js/pages/semantic-catalog.js"></script>
+<script src="js/pages/platform.js"></script>
+<script src="js/pages/alerts.js"></script>
+<script src="js/pages/ask-ai.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

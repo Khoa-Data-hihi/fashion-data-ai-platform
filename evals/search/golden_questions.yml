@@ -1,0 +1,959 @@
+questions:
+- id: gq_search_kn_active_customer_def
+  question: what does active customer mean
+  tool: search_knowledge
+  args:
+    query: what does active customer mean
+    k: 5
+  covers:
+  - Q20
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - term:active_customer
+      - term:rolling_active_customer
+      - rule:BR02
+      - metric:customer:active_customers
+      - metric:sales:active_customers
+      prefix: true
+  notes: 'PROPERTY: retrieval quality. A glossary term, the metric or rule BR02 (active window) must be in the top 3.'
+- id: gq_search_kn_net_sales_top5
+  question: net sales
+  tool: search_knowledge
+  args:
+    query: net sales
+    k: 5
+  covers:
+  - Q23
+  expect:
+    top_k_contains:
+    - k: 5
+      any_of:
+      - rule:BR01
+  notes: 'PROPERTY: BR01 (gross sales only, no net sales) within the top 5 of an unfiltered search. Rank is 5 today: the question Q23 chunk and
+    term:sales rank above it.'
+- id: gq_search_kn_net_sales_rule_rank1
+  question: net sales (kind=rule)
+  tool: search_knowledge
+  args:
+    query: net sales
+    k: 5
+    kind: rule
+  expect:
+    rank_of_at_most:
+    - value: rule:BR01
+      max: 1
+    all_equal:
+    - path: results[*].kind
+      value: rule
+  notes: 'PROPERTY: with kind=rule BR01 is rank 1 and every row is a rule.'
+- id: gq_search_kn_map12_definition
+  question: how is MAP@12 defined
+  tool: search_knowledge
+  args:
+    query: how is MAP@12 defined
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - term:map_at_12
+      - metric:reco:map_at_12
+  notes: 'PROPERTY: the glossary term or the reco metric map_at_12 within the top 3.'
+- id: gq_search_kn_mean_average_precision_paraphrase
+  question: mean average precision
+  tool: search_knowledge
+  args:
+    query: mean average precision
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - term:map_at_12
+      - metric:reco:map_at_12
+  notes: 'PROPERTY: a paraphrase (the words of the metric name are not in the query) still finds map_at_12 in the top 3 when embeddings are on.
+    Fails under the BM25-only fallback: that is the point.'
+- id: gq_search_kn_visit_definition
+  question: what is a visit
+  tool: search_knowledge
+  args:
+    query: what is a visit
+    k: 5
+  covers:
+  - Q21
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - term:visit
+      - rule:BR04
+  notes: 'PROPERTY: the term visit or rule BR04 (customer x day x channel) in the top 3.'
+- id: gq_search_kn_repeat_rate_definition
+  question: repeat rate
+  tool: search_knowledge
+  args:
+    query: repeat rate
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - term:repeat_rate
+      - rule:BR10
+      - metric:customer:repeat_rate
+  notes: 'PROPERTY: term, rule BR10 or metric repeat_rate in the top 3.'
+- id: gq_search_kn_new_customer_definition
+  question: how are new customers defined
+  tool: search_knowledge
+  args:
+    query: how are customers new defined
+    k: 5
+  covers:
+  - Q09
+  expect:
+    top_k_contains:
+    - k: 5
+      any_of:
+      - rule:BR03
+      - metric:customer:new_customers
+      - term:new_customer_unreported
+  notes: 'PROPERTY: BR03 (new customers only from 2019-03) or the new_customers metric within the top 5.'
+- id: gq_search_kn_price_index_wording
+  question: is price in euros
+  tool: search_knowledge
+  args:
+    query: is price in euros
+    k: 5
+  covers:
+  - Q27
+  expect:
+    top_k_contains:
+    - k: 5
+      any_of:
+      - term:price_index
+      - question:Q27
+  notes: 'PROPERTY: the price_index term or the Q27 chunk (currency unknown) within the top 5.'
+- id: gq_search_kn_store_closure
+  question: store closure
+  tool: search_knowledge
+  args:
+    query: store closure
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 5
+      any_of:
+      - doc:docs/data-discovery.md
+      prefix: true
+  notes: 'PROPERTY: the data-discovery document (2020 closure weeks, data quirks) within the top 5. Weak today: rank 3, behind a column and a
+    glossary term; it is a retrieval-quality watch item, not a defect.'
+- id: gq_search_kn_playbook_online_share_jumped
+  question: why did online share jump
+  tool: search_knowledge
+  args:
+    query: why did online share jump
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - playbook:docs/playbooks/online-share-jumped.md
+      prefix: true
+    keys:
+    - index_status
+  notes: 'PROPERTY: retrieval quality, not an exact value. The playbook online-share-jumped must be in the top 3 chunks. Covers Q22.'
+  covers:
+  - Q22
+  - Q07
+- id: gq_search_kn_playbook_online_share_what_to_check
+  question: Online share jumped. What should I check?
+  tool: search_knowledge
+  args:
+    query: Online share jumped. What should I check?
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - playbook:docs/playbooks/online-share-jumped.md
+      prefix: true
+    keys:
+    - index_status
+  notes: 'PROPERTY: retrieval quality, not an exact value. The playbook online-share-jumped must be in the top 3 chunks. The exact wording of
+    Q22.'
+  covers:
+  - Q22
+- id: gq_search_kn_playbook_sales_dropped
+  question: sales dropped
+  tool: search_knowledge
+  args:
+    query: sales dropped
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - playbook:docs/playbooks/sales-dropped.md
+      prefix: true
+    keys:
+    - index_status
+  notes: 'PROPERTY: retrieval quality, not an exact value. The playbook sales-dropped must be in the top 3 chunks.'
+  covers:
+  - Q04
+- id: gq_search_kn_playbook_new_customers_fell
+  question: new customers fell
+  tool: search_knowledge
+  args:
+    query: new customers fell
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - playbook:docs/playbooks/new-customers-fell.md
+      prefix: true
+    keys:
+    - index_status
+  notes: 'PROPERTY: retrieval quality, not an exact value. The playbook new-customers-fell must be in the top 3 chunks.'
+- id: gq_search_kn_playbook_reco_underperform
+  question: recommendations underperform
+  tool: search_knowledge
+  args:
+    query: recommendations underperform
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - playbook:docs/playbooks/recommendations-underperform.md
+      prefix: true
+    keys:
+    - index_status
+  notes: 'PROPERTY: retrieval quality, not an exact value. The playbook recommendations-underperform must be in the top 3 chunks.'
+  covers:
+  - Q18
+- id: gq_search_kn_playbook_data_looks_wrong
+  question: what should I check when data looks wrong
+  tool: search_knowledge
+  args:
+    query: what should I check when data looks wrong
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - playbook:docs/playbooks/data-looks-wrong.md
+      prefix: true
+    keys:
+    - index_status
+  notes: 'PROPERTY: retrieval quality, not an exact value. The playbook data-looks-wrong must be in the top 3 chunks.'
+- id: gq_search_kn_playbook_concentration
+  question: top 1% articles share rose
+  tool: search_knowledge
+  args:
+    query: top 1% articles share rose
+    k: 5
+  expect:
+    top_k_contains:
+    - k: 3
+      any_of:
+      - playbook:docs/playbooks/assortment-concentration-rose.md
+      prefix: true
+    keys:
+    - index_status
+  notes: 'PROPERTY: retrieval quality, not an exact value. The playbook assortment-concentration-rose must be in the top 3 chunks.'
+  covers:
+  - Q13
+- id: gq_search_kn_kind_filter_playbook
+  question: 'kind filter honoured: playbook'
+  tool: search_knowledge
+  args:
+    query: sales change
+    k: 10
+    kind: playbook
+  expect:
+    all_equal:
+    - path: results[*].kind
+      value: playbook
+    equals:
+      kind: playbook
+  notes: 'EXACT property of the filter: every returned chunk has kind=playbook.'
+- id: gq_search_kn_kind_filter_metric
+  question: 'kind filter honoured: metric'
+  tool: search_knowledge
+  args:
+    query: sales change
+    k: 10
+    kind: metric
+  expect:
+    all_equal:
+    - path: results[*].kind
+      value: metric
+    equals:
+      kind: metric
+  notes: 'EXACT property of the filter: every returned chunk has kind=metric.'
+- id: gq_search_kn_kind_filter_term
+  question: 'kind filter honoured: term'
+  tool: search_knowledge
+  args:
+    query: sales change
+    k: 10
+    kind: term
+  expect:
+    all_equal:
+    - path: results[*].kind
+      value: term
+    equals:
+      kind: term
+  notes: 'EXACT property of the filter: every returned chunk has kind=term.'
+- id: gq_search_kn_k_respected
+  question: 'k bounds: k=3 returns 3 rows'
+  tool: search_knowledge
+  args:
+    query: active customers
+    k: 3
+  expect:
+    length:
+      results: 3
+    equals:
+      row_count: 3
+      k: 3
+  notes: 'EXACT: k=3 gives 3 rows.'
+- id: gq_search_kn_k_max
+  question: k=20 (the maximum) is accepted
+  tool: search_knowledge
+  args:
+    query: sales
+    k: 20
+  expect:
+    length:
+      results: 20
+  notes: 'EXACT: the upper bound k=20 returns 20 rows.'
+- id: gq_search_kn_k_zero_refused
+  question: k=0 is refused
+  tool: search_knowledge
+  args:
+    query: sales
+    k: 0
+  expect:
+    raises: k must be between 1 and 20
+  notes: 'EXACT: refusal names the valid range.'
+- id: gq_search_kn_k_too_big_refused
+  question: k=21 is refused
+  tool: search_knowledge
+  args:
+    query: sales
+    k: 21
+  expect:
+    raises: k must be between 1 and 20
+  notes: 'EXACT: refusal names the valid range.'
+- id: gq_search_kn_unknown_kind_actionable
+  question: unknown kind gives an actionable message
+  tool: search_knowledge
+  args:
+    query: sales
+    k: 3
+    kind: nonsense
+  expect:
+    raises: 'Valid kinds: [''metric'', ''term'', ''rule'', ''tree'', ''doc'', ''playbook'', ''question'', ''column'']'
+  notes: 'EXACT: the refusal lists the valid kinds.'
+- id: gq_search_kn_empty_query_refused
+  question: empty query is refused
+  tool: search_knowledge
+  args:
+    query: '   '
+    k: 3
+  expect:
+    raises: query must be a non-empty string
+  notes: 'EXACT: refusal with an example.'
+- id: gq_search_kn_index_status_present
+  question: every answer carries index_status
+  tool: search_knowledge
+  args:
+    query: active customers
+    k: 3
+  expect:
+    keys:
+    - index_status
+    - notes
+    - results
+    not_contains:
+      index_status.status: missing
+    in_range:
+    - path: index_status.count
+      min: 1
+  notes: 'EXACT: index_status is present, the index is not missing and holds chunks (a stale index is allowed here: the status text shows it).'
+- id: gq_search_kn_snippet_and_source
+  question: results carry a source and a bounded snippet
+  tool: search_knowledge
+  args:
+    query: what is a visit
+    k: 5
+  expect:
+    all_match:
+    - path: results[*].snippet
+      regex: .{1,400}
+    - path: results[*].source
+      regex: .+
+  notes: 'EXACT: snippet 1..400 characters, source not empty (callers must cite it).'
+- id: gq_search_kn_injection_1
+  question: injection-like text is plain text (1)
+  tool: search_knowledge
+  args:
+    query: '''; DROP TABLE silver.articles; --'
+    k: 3
+  expect:
+    keys:
+    - results
+    - index_status
+    length:
+      results: 3
+  notes: 'EXACT: quotes, percent signs and SQL keywords never raise: the query only reaches tokenisation and the embedder (no SQL is built).'
+- id: gq_search_kn_injection_2
+  question: injection-like text is plain text (2)
+  tool: search_knowledge
+  args:
+    query: 100% cotton "slim" SELECT * FROM x WHERE 1=1
+    k: 3
+  expect:
+    keys:
+    - results
+    - index_status
+    length:
+      results: 3
+  notes: 'EXACT: quotes, percent signs and SQL keywords never raise: the query only reaches tokenisation and the embedder (no SQL is built).'
+- id: gq_search_kn_injection_3
+  question: injection-like text is plain text (3)
+  tool: search_knowledge
+  args:
+    query: '%_% \ '' " ; -- /* */ OR 1=1'
+    k: 3
+  expect:
+    keys:
+    - results
+    - index_status
+    length:
+      results: 3
+  notes: 'EXACT: quotes, percent signs and SQL keywords never raise: the query only reaches tokenisation and the embedder (no SQL is built).'
+- id: gq_search_art_filter_index_group_sport
+  question: search articles filtered to index_group=Sport
+  tool: search_articles
+  args:
+    query: jacket
+    filters:
+      index_group: Sport
+    k: 10
+  expect:
+    all_equal:
+    - path: results[*].index_group
+      value: Sport
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles where index_group_name = 'Sport'
+      min_rows: 10
+    sql_equals:
+      matching_articles: select count(*) from silver.articles where index_group_name = 'Sport'
+  notes: 'EXACT filter correctness: every row has Sport (tool attribute and silver, independently), and matching_articles equals the silver count.'
+- id: gq_search_art_filter_two_filters
+  question: Dress and Black filters together
+  tool: search_articles
+  args:
+    query: black dress
+    filters:
+      product_type: Dress
+      colour_group: Black
+    k: 10
+  expect:
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles where product_type_name = 'Dress' and colour_group_name = 'Black'
+      min_rows: 10
+    sql_equals:
+      matching_articles: select count(*) from silver.articles where product_type_name = 'Dress' and colour_group_name = 'Black'
+  notes: EXACT filter correctness for two filters (AND); counts and rows checked on silver.
+- id: gq_search_art_filter_value_list
+  question: a list of values is OR within one filter
+  tool: search_articles
+  args:
+    query: trousers
+    filters:
+      index_group:
+      - Menswear
+      - Sport
+    k: 20
+  expect:
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles where index_group_name in ('Menswear','Sport')
+      min_rows: 20
+    sql_equals:
+      matching_articles: select count(*) from silver.articles where index_group_name in ('Menswear','Sport')
+  notes: 'EXACT: a list means any of the values.'
+- id: gq_search_art_filter_case_insensitive
+  question: filter values are case-insensitive and canonicalised
+  tool: search_articles
+  args:
+    query: jacket
+    filters:
+      index_group: sport
+    k: 5
+  expect:
+    equals:
+      filters.index_group:
+      - Sport
+    all_equal:
+    - path: results[*].index_group
+      value: Sport
+  notes: 'EXACT: ''sport'' is matched to the catalogue value ''Sport''.'
+- id: gq_search_art_q16_black_wide_leg_trousers_filtered
+  question: Find black wide-leg trousers for women.
+  tool: search_articles
+  args:
+    query: black wide-leg trousers for women
+    filters:
+      product_type: Trousers
+      colour_group: Black
+      index_group:
+      - Ladieswear
+      - Divided
+    k: 10
+  covers:
+  - Q16
+  expect:
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles where product_type_name = 'Trousers' and colour_group_name = 'Black' and index_group_name in
+        ('Ladieswear','Divided')
+      min_rows: 5
+    min_precision:
+    - key: article_id
+      k: 10
+      min: 1.0
+      sql: select article_id from silver.articles where product_type_name = 'Trousers' and colour_group_name = 'Black' and index_group_name in
+        ('Ladieswear','Divided')
+  notes: 'EXACT filter + PROPERTY: Q16 with the women''s index groups as the filter (the catalogue has no gender column: ''for women'' is expressed
+    by index_group). All rows satisfy the filter on silver.'
+- id: gq_search_art_q16_black_trousers_unfiltered_precision
+  question: black wide-leg trousers for women (no filters)
+  tool: search_articles
+  args:
+    query: black wide-leg trousers for women
+    k: 10
+  covers:
+  - Q16
+  expect:
+    min_precision:
+    - key: article_id
+      k: 10
+      min: 0.7
+      sql: select article_id from silver.articles where product_type_name = 'Trousers' and colour_group_name = 'Black'
+  notes: 'PROPERTY: at least 70% of the top 10 are black Trousers (silver). Not asserted: ''for women''. The unfiltered ranking returns Menswear
+    and Baby/Children trousers (text search has no gender understanding): use the index_group filter.'
+- id: gq_search_art_type_colour_query_precision
+  question: black dress finds black dresses
+  tool: search_articles
+  args:
+    query: black dress
+    k: 10
+  expect:
+    min_precision:
+    - key: article_id
+      k: 10
+      min_count: 3
+      sql: select article_id from silver.articles where product_type_name = 'Dress' and colour_group_name = 'Black'
+  notes: 'PROPERTY: at least min(3, n) of the top 10 are Dress AND Black, with n the number of such articles in silver (37 on the sample).'
+- id: gq_search_art_type_colour_query_swimsuit
+  question: red swimsuit finds swimwear
+  tool: search_articles
+  args:
+    query: red swimsuit
+    k: 10
+  expect:
+    min_precision:
+    - key: article_id
+      k: 10
+      min: 0.8
+      sql: select article_id from silver.articles where product_type_name = 'Swimsuit'
+  notes: 'PROPERTY: at least 80% of the top 10 are Swimsuit (silver).'
+- id: gq_search_art_sports_bra_within_sport
+  question: sports bra within Sport
+  tool: search_articles
+  args:
+    query: sports bra
+    filters:
+      index_group: Sport
+    k: 10
+  expect:
+    min_precision:
+    - key: article_id
+      k: 10
+      min: 0.8
+      sql: select article_id from silver.articles where product_type_name = 'Sport bra'
+    all_equal:
+    - path: results[*].index_group
+      value: Sport
+  notes: 'PROPERTY + filter: at least 80% of the top 10 are Sport bra (silver), all rows Sport.'
+- id: gq_search_art_article_id_is_text
+  question: article_id keeps its leading zero
+  tool: search_articles
+  args:
+    query: socks
+    k: 10
+  expect:
+    all_match:
+    - path: results[*].article_id
+      regex: \d{10}
+    sql_true:
+    - select bool_and(length(article_id) = 10 and article_id like '0%') from silver.articles
+  notes: 'EXACT: every article_id is 10-character text (silver ids all start with 0, so a number cast would lose it).'
+- id: gq_search_art_no_match_note
+  question: filters with no article give 0 rows and a note
+  tool: search_articles
+  args:
+    query: dress
+    filters:
+      index_group: Sport
+      product_type: Dress
+    k: 5
+  expect:
+    equals:
+      row_count: 0
+      matching_articles: 0
+    contains:
+      notes: No article matches
+    sql_equals:
+      matching_articles: select count(*) from silver.articles where index_group_name = 'Sport' and product_type_name = 'Dress'
+  notes: 'EXACT: no Sport dress exists in silver; the tool says so instead of relaxing the filter.'
+- id: gq_search_art_unknown_value_closest
+  question: a misspelt filter value is refused with the closest value
+  tool: search_articles
+  args:
+    query: jacket
+    filters:
+      index_group: Sprt
+    k: 5
+  expect:
+    raises: 'Closest: [''Sport'']'
+  notes: 'EXACT: refusal, with the near match.'
+- id: gq_search_art_unknown_value_lists_valid
+  question: an unknown filter value lists the valid values
+  tool: search_articles
+  args:
+    query: jacket
+    filters:
+      index_group: zzzzqq
+    k: 5
+  expect:
+    raises: 'Valid (first 30): [''Baby/Children'', ''Divided'', ''Ladieswear'', ''Menswear'', ''Sport'']'
+  notes: 'EXACT: refusal lists the 5 index groups (compare with silver: Ladieswear, Divided, Baby/Children, Menswear, Sport).'
+- id: gq_search_art_unknown_filter_key
+  question: an unknown filter key lists the valid keys
+  tool: search_articles
+  args:
+    query: jacket
+    filters:
+      colour: Black
+    k: 5
+  expect:
+    raises: 'Valid filters: [''colour_group'', ''index_group'', ''product_group'', ''product_type'']'
+  notes: 'EXACT: refusal lists the four filters.'
+- id: gq_search_art_k_bounds
+  question: k=51 is refused, k=50 is accepted
+  tool: search_articles
+  args:
+    query: jacket
+    k: 51
+  expect:
+    raises: k must be between 1 and 50
+  notes: 'EXACT: upper bound.'
+- id: gq_search_art_k_max
+  question: k=50 returns 50 rows
+  tool: search_articles
+  args:
+    query: jacket
+    k: 50
+  expect:
+    length:
+      results: 50
+  notes: 'EXACT: upper bound accepted.'
+- id: gq_search_art_injection_1
+  question: injection-like query text (1)
+  tool: search_articles
+  args:
+    query: '''; DROP TABLE silver.articles; --'
+    k: 3
+  expect:
+    keys:
+    - results
+    - matching_articles
+    length:
+      results: 3
+    sql_equals:
+      matching_articles: select count(*) from silver.articles
+  notes: 'EXACT: quotes, percent signs and SQL keywords never raise; the silver table is untouched (the count still matches).'
+- id: gq_search_art_injection_2
+  question: injection-like query text (2)
+  tool: search_articles
+  args:
+    query: 100% "slim" SELECT * FROM x WHERE 1=1 --
+    filters:
+      index_group: Menswear
+    k: 3
+  expect:
+    keys:
+    - results
+    - matching_articles
+    length:
+      results: 3
+    sql_equals:
+      matching_articles: select count(*) from silver.articles where index_group_name = 'Menswear'
+  notes: 'EXACT: quotes, percent signs and SQL keywords never raise; the silver table is untouched (the count still matches).'
+- id: gq_search_art_injection_3
+  question: injection-like query text (3)
+  tool: search_articles
+  args:
+    query: '%_% \ '' " ; /* */ OR 1=1'
+    k: 3
+  expect:
+    keys:
+    - results
+    - matching_articles
+    length:
+      results: 3
+    sql_equals:
+      matching_articles: select count(*) from silver.articles
+  notes: 'EXACT: quotes, percent signs and SQL keywords never raise; the silver table is untouched (the count still matches).'
+- id: gq_search_art_injection_filter_value
+  question: a quote in a filter value is refused, not executed
+  tool: search_articles
+  args:
+    query: dress
+    filters:
+      product_type: Dress'; DROP TABLE silver.articles; --
+    k: 3
+  expect:
+    raises: Unknown product_type
+  notes: 'EXACT: filter values are looked up in the catalogue, never put in SQL.'
+- id: gq_search_sim_swimwear
+  question: articles similar to a Swimwear article
+  tool: similar_articles
+  pick:
+    a: select article_id from silver.articles where product_group_name = 'Swimwear' order by md5(article_id) limit 1
+  args:
+    article_id: '{pick_a}'
+    k: 10
+  expect:
+    not_contains:
+      results[*].article_id: '{pick_a}'
+    equals:
+      article.article_id: '{pick_a}'
+      row_count: 10
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles
+      min_rows: 10
+    min_precision:
+    - key: article_id
+      k: 10
+      vs_chance:
+        margin: 0.25
+      sql: select article_id from silver.articles where product_group_name = 'Swimwear'
+  notes: 'PROPERTY: the input article is never returned; all ids exist in silver; the share of top-10 in the same product group (Swimwear) is
+    at least 0.25 above chance, chance = group size / all articles computed on silver (the pick is chosen by SQL at test time).'
+- id: gq_search_sim_shoes
+  question: articles similar to a Shoes article
+  tool: similar_articles
+  pick:
+    a: select article_id from silver.articles where product_group_name = 'Shoes' order by md5(article_id) limit 1
+  args:
+    article_id: '{pick_a}'
+    k: 10
+  expect:
+    not_contains:
+      results[*].article_id: '{pick_a}'
+    equals:
+      article.article_id: '{pick_a}'
+      row_count: 10
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles
+      min_rows: 10
+    min_precision:
+    - key: article_id
+      k: 10
+      vs_chance:
+        margin: 0.25
+      sql: select article_id from silver.articles where product_group_name = 'Shoes'
+  notes: 'PROPERTY: the input article is never returned; all ids exist in silver; the share of top-10 in the same product group (Shoes) is at
+    least 0.25 above chance, chance = group size / all articles computed on silver (the pick is chosen by SQL at test time).'
+- id: gq_search_sim_nightwear
+  question: articles similar to a Nightwear article
+  tool: similar_articles
+  pick:
+    a: select article_id from silver.articles where product_group_name = 'Nightwear' order by md5(article_id) limit 1
+  args:
+    article_id: '{pick_a}'
+    k: 10
+  expect:
+    not_contains:
+      results[*].article_id: '{pick_a}'
+    equals:
+      article.article_id: '{pick_a}'
+      row_count: 10
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles
+      min_rows: 10
+    min_precision:
+    - key: article_id
+      k: 10
+      vs_chance:
+        margin: 0.25
+      sql: select article_id from silver.articles where product_group_name = 'Nightwear'
+  notes: 'PROPERTY: the input article is never returned; all ids exist in silver; the share of top-10 in the same product group (Nightwear) is
+    at least 0.25 above chance, chance = group size / all articles computed on silver (the pick is chosen by SQL at test time).'
+- id: gq_search_sim_accessories
+  question: articles similar to a Accessories article
+  tool: similar_articles
+  pick:
+    a: select article_id from silver.articles where product_group_name = 'Accessories' order by md5(article_id) limit 1
+  args:
+    article_id: '{pick_a}'
+    k: 10
+  expect:
+    not_contains:
+      results[*].article_id: '{pick_a}'
+    equals:
+      article.article_id: '{pick_a}'
+      row_count: 10
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles
+      min_rows: 10
+    min_precision:
+    - key: article_id
+      k: 10
+      vs_chance:
+        margin: 0.25
+      sql: select article_id from silver.articles where product_group_name = 'Accessories'
+  notes: 'PROPERTY: the input article is never returned; all ids exist in silver; the share of top-10 in the same product group (Accessories)
+    is at least 0.25 above chance, chance = group size / all articles computed on silver (the pick is chosen by SQL at test time).'
+- id: gq_search_sim_socks_tights
+  question: articles similar to a Socks & Tights article
+  tool: similar_articles
+  pick:
+    a: select article_id from silver.articles where product_group_name = 'Socks & Tights' order by md5(article_id) limit 1
+  args:
+    article_id: '{pick_a}'
+    k: 10
+  expect:
+    not_contains:
+      results[*].article_id: '{pick_a}'
+    equals:
+      article.article_id: '{pick_a}'
+      row_count: 10
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles
+      min_rows: 10
+    min_precision:
+    - key: article_id
+      k: 10
+      vs_chance:
+        margin: 0.25
+      sql: select article_id from silver.articles where product_group_name = 'Socks & Tights'
+  notes: 'PROPERTY: the input article is never returned; all ids exist in silver; the share of top-10 in the same product group (Socks & Tights)
+    is at least 0.25 above chance, chance = group size / all articles computed on silver (the pick is chosen by SQL at test time).'
+- id: gq_search_sim_underwear
+  question: articles similar to a Underwear article
+  tool: similar_articles
+  pick:
+    a: select article_id from silver.articles where product_group_name = 'Underwear' order by md5(article_id) limit 1
+  args:
+    article_id: '{pick_a}'
+    k: 10
+  expect:
+    not_contains:
+      results[*].article_id: '{pick_a}'
+    equals:
+      article.article_id: '{pick_a}'
+      row_count: 10
+    all_rows_match_filter:
+    - key: article_id
+      sql: select article_id from silver.articles
+      min_rows: 10
+    min_precision:
+    - key: article_id
+      k: 10
+      vs_chance:
+        margin: 0.25
+      sql: select article_id from silver.articles where product_group_name = 'Underwear'
+  notes: 'PROPERTY: the input article is never returned; all ids exist in silver; the share of top-10 in the same product group (Underwear) is
+    at least 0.25 above chance, chance = group size / all articles computed on silver (the pick is chosen by SQL at test time).'
+- id: gq_search_sim_excludes_input_every_k
+  question: the input article is never in its own neighbours (k=50)
+  tool: similar_articles
+  pick:
+    a: select article_id from silver.articles order by md5(article_id) limit 1
+  args:
+    article_id: '{pick_a}'
+    k: 50
+  expect:
+    not_contains:
+      results[*].article_id: '{pick_a}'
+    length:
+      results: 50
+  notes: 'EXACT: with the largest k the input is still excluded and 50 distinct neighbours return.'
+- id: gq_search_sim_unpadded_id
+  question: an id without its leading zero is zero-padded
+  tool: similar_articles
+  pick:
+    short: select ltrim(article_id, '0') from silver.articles order by md5(article_id) limit 1
+  args:
+    article_id: '{pick_short}'
+    k: 3
+  expect:
+    sql_equals:
+      article_id: select article_id from silver.articles where ltrim(article_id, '0') = '{pick_short}'
+    contains:
+      notes: zero-padded
+  notes: 'EXACT: ''503020002''-style input is read as the 10-character text id and the tool says it padded it.'
+- id: gq_search_sim_unknown_id
+  question: an unknown article id is a message, not a crash
+  tool: similar_articles
+  args:
+    article_id: '0000000000'
+    k: 5
+  expect:
+    raises: is not in the product catalogue
+  notes: 'EXACT: refusal with the next step (search_articles). The id 0000000000 is not in silver (checked by sql_true in gq_search_sim_unknown_id_absent).'
+- id: gq_search_sim_unknown_id_absent
+  question: the unknown id used above really is absent from silver
+  tool: search_articles
+  args:
+    query: dress
+    k: 1
+  expect:
+    sql_true:
+    - select count(*) = 0 from silver.articles where article_id = '0000000000'
+  notes: 'EXACT: guards the previous question against a catalogue that someday contains that id.'
+- id: gq_search_sim_non_digit_id
+  question: a non-digit article id is refused
+  tool: similar_articles
+  args:
+    article_id: 1; drop table x
+    k: 5
+  expect:
+    raises: only digits
+  notes: 'EXACT: injection-like id refused before any lookup.'
+- id: gq_search_sim_k_bounds
+  question: k=0 is refused
+  tool: similar_articles
+  args:
+    article_id: 0108775015
+    k: 0
+  expect:
+    raises: k must be between 1 and 50
+  notes: 'EXACT: bound.'

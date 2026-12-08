@@ -1,0 +1,104 @@
+/* Design tokens v0.2 - see docs/design/ui-guidelines.md and docs/design/redesign-plan.md. Light mode only. */
+:root {
+  /* Surfaces and ink */
+  --color-page: #f0f2f5;
+  --color-surface: #ffffff;
+  --color-surface-alt: #eaedf2;
+  --color-border: #d3d8e0;
+  --color-grid: #e7e7e7;
+  --color-axis: #8a8f98;
+  --color-text: #18233b;
+  --color-text-muted: #4f5a70;
+  --color-text-on-accent: #ffffff;
+  --color-accent: #2e4c9a;
+  --color-accent-hover: #233a78;
+  --color-focus: #0e3d7e;
+
+  /* Shell: indigo denim sidebar and the topstitch line (decorative only, never text or state) */
+  --color-nav-bg: #1e2b4a;
+  --color-nav-hover: #273760;
+  --color-nav-active: #2c3b61;
+  --color-nav-text: #dce2ee;
+  --color-nav-strong: #ffffff;
+  --color-nav-muted: #a9b4c9;
+  --color-stitch: #d9a441;
+  --color-stitch-light: #b8862b;
+
+  /* Semantic: text-safe (>= 4.5:1 on surface and tinted bg) and tints */
+  --color-good: #006c10;
+  --color-good-bg: #e3f4e6;
+  --color-bad: #b3201f;
+  --color-bad-bg: #fbe6e6;
+  --color-neutral: #4f5a70;
+  --color-neutral-bg: #eaedf2;
+  --color-warning: #7a4b00;
+  --color-warning-bg: #fff1cf;
+  --color-info: #0f4a96;
+  --color-info-bg: #e3eefb;
+
+  /* Categorical palette (fixed order, colour-blind-safe; marks only, never text) */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --series-other: #8a8f98;
+
+  /* Sequential (blue, light to dark) */
+  --seq-1: #cce3fd;
+  --seq-2: #9dc8f7;
+  --seq-3: #6aabf1;
+  --seq-4: #338ced;
+  --seq-5: #1b64be;
+  --seq-6: #0e3d7e;
+
+  /* Diverging (orange - neutral - blue) */
+  --div-neg-3: #b8470d;
+  --div-neg-2: #f47230;
+  --div-neg-1: #f9b48f;
+  --div-mid: #efefef;
+  --div-pos-1: #9dc8f7;
+  --div-pos-2: #338ced;
+  --div-pos-3: #0f4a96;
+
+  /* Spacing (4px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Type */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Sitka Heading", "Sitka Text", Charter, Cambria, Georgia, serif;
+  --font-mono: ui-monospace, Consolas, "SFMono-Regular", Menlo, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5625rem;
+  --text-2xl: 1.9375rem;
+  --text-kpi: 1.75rem;
+  --leading: 1.5;
+  --leading-tight: 1.2;
+
+  /* Radius and shadow */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgba(24, 35, 59, 0.06);
+  --shadow-2: 0 6px 20px rgba(24, 35, 59, 0.16);
+
+  /* Layout */
+  --page-max: 1200px;
+  --sidebar-w: 248px;
+  --topbar-h: 56px;
+  --measure: 72ch;
+  --focus-ring: 0 0 0 3px #ffffff, 0 0 0 5px var(--color-focus);
+}

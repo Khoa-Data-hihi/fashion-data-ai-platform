@@ -1,0 +1,96 @@
+skill: analysis-reco-diagnostics
+report: docs/reports/2026-12-07-reco-diagnostics-validation-window.md
+inputs: latest run (validation_window), all models, default breakdowns
+data_through: '2020-09-22'
+required_sections:
+- Summary
+- Evidence index
+- Drivers
+- Caveats
+- Next questions
+required_text:
+- synthetic
+notes: 'EXACT on the committed synthetic sample: the expected numbers are copied from the skill''s `## Golden run` table (not from the report) and compared with fresh
+  tool output; the precheck re-executes every evidence entry of the report. They validate tooling, not H&M facts.'
+key_numbers:
+- id: N1
+  label: Blend MAP@12
+  tool: query_metrics
+  args:
+    metrics:
+    - map_at_12
+    - recall_at_12
+    - coverage
+    - repurchase_share
+    - lift_vs_popularity_map
+    - customers_evaluated
+    period_type: validation_window
+    domain: reco
+  path: data[keys.model=blend].metrics.map_at_12
+  expected: 0.0247
+  abs_tolerance: 5.0001e-05
+  evidence_id: E1
+- id: N2
+  label: Blend lift
+  tool: query_metrics
+  args:
+    metrics:
+    - map_at_12
+    - recall_at_12
+    - coverage
+    - repurchase_share
+    - lift_vs_popularity_map
+    - customers_evaluated
+    period_type: validation_window
+    domain: reco
+  path: data[keys.model=blend].metrics.lift_vs_popularity_map
+  expected: 1.0678
+  abs_tolerance: 5.0001e-05
+  evidence_id: E3
+- id: N3
+  label: Evaluated customers
+  tool: query_metrics
+  args:
+    metrics:
+    - map_at_12
+    - recall_at_12
+    - coverage
+    - repurchase_share
+    - lift_vs_popularity_map
+    - customers_evaluated
+    period_type: validation_window
+    domain: reco
+  path: data[keys.model=blend].metrics.customers_evaluated
+  expected: 840
+  abs_tolerance: 0
+  evidence_id: E4
+- id: N4
+  label: Lapsed lift (blend)
+  tool: query_metrics
+  args:
+    metrics:
+    - map_at_12
+    - lift_vs_popularity_map
+    - customers_evaluated
+    period_type: validation_window
+    breakdown: activity_level
+    domain: reco
+  path: data[keys.model=blend,value=lapsed].metrics.lift_vs_popularity_map
+  expected: 0.3102
+  abs_tolerance: 5.0001e-05
+  evidence_id: E13
+- id: N5
+  label: Age band 55+ lift (blend)
+  tool: query_metrics
+  args:
+    metrics:
+    - map_at_12
+    - lift_vs_popularity_map
+    - customers_evaluated
+    period_type: validation_window
+    breakdown: age_band
+    domain: reco
+  path: data[keys.model=blend,value=55+].metrics.lift_vs_popularity_map
+  expected: 0.4999
+  abs_tolerance: 5.0001e-05
+  evidence_id: E11

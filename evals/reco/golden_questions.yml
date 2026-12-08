@@ -1,0 +1,635 @@
+# Golden questions for the reco domain (Phase 5): the offline evaluation of the five baselines, read through the MCP tools.
+#
+# HOW TO READ THE NOTES
+#   INDEPENDENT  = check_sql re-derives the number from silver.* only (fragments in evals/reco/fragments.yml re-implement
+#                  the documented evaluation: train <= cutoff, validation window, the model's documented rule, AP@12 /
+#                  recall@12 / coverage / repurchase share per customer). It does not call reco/*.py and does not read
+#                  reco.* or gold.* tables.
+#   CONSISTENCY  = the SQL reads reco.reco_eval (the stored evaluation) or the tool answer itself; it proves the mart and the
+#                  tool carry what the evaluation stored and that structural identities hold, NOT that the numbers are right.
+# Results on the SYNTHETIC sample validate the tooling only; they say nothing about real recommendation quality.
+# Output rounding: the tool rounds reco measures to 4 decimals (<= 5e-5 error); counts are exact.
+questions:
+  - id: gq_reco_popularity_overall
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the popularity model overall in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, filters: {model: popularity}, domain: reco}
+    check_sql: |
+      WITH <<stack_popularity>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'popularity' AND m.b = '(All)'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (overall) re-derived from silver (train <= cutoff, validation window, the documented popularity rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_popularity_by_age_band
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the popularity model by age band in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: age_band, filters: {model: popularity}, domain: reco}
+    check_sql: |
+      WITH <<stack_popularity>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'popularity' AND m.b = 'age_band'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by age band) re-derived from silver (train <= cutoff, validation window, the documented popularity rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_popularity_by_activity_level
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the popularity model by activity level in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: activity_level, filters: {model: popularity}, domain: reco}
+    check_sql: |
+      WITH <<stack_popularity>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'popularity' AND m.b = 'activity_level'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by activity level) re-derived from silver (train <= cutoff, validation window, the documented popularity rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_popularity_by_customer_type
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the popularity model by customer type in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: customer_type, filters: {model: popularity}, domain: reco}
+    check_sql: |
+      WITH <<stack_popularity>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'popularity' AND m.b = 'customer_type'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by customer type) re-derived from silver (train <= cutoff, validation window, the documented popularity rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_age_band_popularity_overall
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the age_band_popularity model overall in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, filters: {model: age_band_popularity}, domain: reco}
+    check_sql: |
+      WITH <<stack_age_band_popularity>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'age_band_popularity' AND m.b = '(All)'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (overall) re-derived from silver (train <= cutoff, validation window, the documented age_band_popularity rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_age_band_popularity_by_age_band
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the age_band_popularity model by age band in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: age_band, filters: {model: age_band_popularity}, domain: reco}
+    check_sql: |
+      WITH <<stack_age_band_popularity>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'age_band_popularity' AND m.b = 'age_band'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by age band) re-derived from silver (train <= cutoff, validation window, the documented age_band_popularity rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_age_band_popularity_by_activity_level
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the age_band_popularity model by activity level in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: activity_level, filters: {model: age_band_popularity}, domain: reco}
+    check_sql: |
+      WITH <<stack_age_band_popularity>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'age_band_popularity' AND m.b = 'activity_level'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by activity level) re-derived from silver (train <= cutoff, validation window, the documented age_band_popularity rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_age_band_popularity_by_customer_type
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the age_band_popularity model by customer type in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: customer_type, filters: {model: age_band_popularity}, domain: reco}
+    check_sql: |
+      WITH <<stack_age_band_popularity>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'age_band_popularity' AND m.b = 'customer_type'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by customer type) re-derived from silver (train <= cutoff, validation window, the documented age_band_popularity rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_repurchase_overall
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the repurchase model overall in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, filters: {model: repurchase}, domain: reco}
+    check_sql: |
+      WITH <<stack_repurchase>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'repurchase' AND m.b = '(All)'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (overall) re-derived from silver (train <= cutoff, validation window, the documented repurchase rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_repurchase_by_age_band
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the repurchase model by age band in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: age_band, filters: {model: repurchase}, domain: reco}
+    check_sql: |
+      WITH <<stack_repurchase>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'repurchase' AND m.b = 'age_band'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by age band) re-derived from silver (train <= cutoff, validation window, the documented repurchase rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_repurchase_by_activity_level
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the repurchase model by activity level in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: activity_level, filters: {model: repurchase}, domain: reco}
+    check_sql: |
+      WITH <<stack_repurchase>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'repurchase' AND m.b = 'activity_level'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by activity level) re-derived from silver (train <= cutoff, validation window, the documented repurchase rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_repurchase_by_customer_type
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the repurchase model by customer type in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: customer_type, filters: {model: repurchase}, domain: reco}
+    check_sql: |
+      WITH <<stack_repurchase>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'repurchase' AND m.b = 'customer_type'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample, full]
+    notes: "INDEPENDENT: all six metrics (by customer type) re-derived from silver (train <= cutoff, validation window, the documented repurchase rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_bought_together_overall
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the bought_together model overall in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, filters: {model: bought_together}, domain: reco}
+    check_sql: |
+      WITH <<stack_bought_together>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'bought_together' AND m.b = '(All)'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample]
+    notes: "INDEPENDENT: all six metrics (overall) re-derived from silver (train <= cutoff, validation window, the documented bought_together rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_bought_together_by_age_band
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the bought_together model by age band in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: age_band, filters: {model: bought_together}, domain: reco}
+    check_sql: |
+      WITH <<stack_bought_together>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'bought_together' AND m.b = 'age_band'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample]
+    notes: "INDEPENDENT: all six metrics (by age band) re-derived from silver (train <= cutoff, validation window, the documented bought_together rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_bought_together_by_activity_level
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the bought_together model by activity level in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: activity_level, filters: {model: bought_together}, domain: reco}
+    check_sql: |
+      WITH <<stack_bought_together>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'bought_together' AND m.b = 'activity_level'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample]
+    notes: "INDEPENDENT: all six metrics (by activity level) re-derived from silver (train <= cutoff, validation window, the documented bought_together rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_bought_together_by_customer_type
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the bought_together model by customer type in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: customer_type, filters: {model: bought_together}, domain: reco}
+    check_sql: |
+      WITH <<stack_bought_together>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'bought_together' AND m.b = 'customer_type'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample]
+    notes: "INDEPENDENT: all six metrics (by customer type) re-derived from silver (train <= cutoff, validation window, the documented bought_together rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_blend_overall
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the blend model overall in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, filters: {model: blend}, domain: reco}
+    check_sql: |
+      WITH <<stack_blend>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'blend' AND m.b = '(All)'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample]
+    notes: "INDEPENDENT: all six metrics (overall) re-derived from silver (train <= cutoff, validation window, the documented blend rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_blend_by_age_band
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the blend model by age band in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: age_band, filters: {model: blend}, domain: reco}
+    check_sql: |
+      WITH <<stack_blend>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'blend' AND m.b = 'age_band'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample]
+    notes: "INDEPENDENT: all six metrics (by age band) re-derived from silver (train <= cutoff, validation window, the documented blend rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_blend_by_activity_level
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the blend model by activity level in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: activity_level, filters: {model: blend}, domain: reco}
+    check_sql: |
+      WITH <<stack_blend>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'blend' AND m.b = 'activity_level'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample]
+    notes: "INDEPENDENT: all six metrics (by activity level) re-derived from silver (train <= cutoff, validation window, the documented blend rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_blend_by_customer_type
+    question: What are customers evaluated, MAP@12, recall@12, coverage, repurchase share and lift vs popularity of the blend model by customer type in the latest evaluation run?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: customer_type, filters: {model: blend}, domain: reco}
+    check_sql: |
+      WITH <<stack_blend>>
+      SELECT '{reco_val_start}..{reco_val_end} (cutoff {reco_cutoff})' AS period, m.model AS model, m.v AS value,
+             m.customers_evaluated, m.map_at_12, m.recall_at_12, m.coverage, m.repurchase_share,
+             m.map_at_12 / nullif(p.map_at_12, 0) AS lift_vs_popularity_map
+      FROM seg_m m JOIN seg_m p ON p.model = 'popularity' AND p.b = m.b AND p.v = m.v
+      WHERE m.model = 'blend' AND m.b = 'customer_type'
+    tolerance: 1.0e-6
+    covers: [Q18]
+    targets: [sample]
+    notes: "INDEPENDENT: all six metrics (by customer type) re-derived from silver (train <= cutoff, validation window, the documented blend rule, per-customer AP@12/recall, coverage over the catalogue in silver.articles, repurchase share against silver history). Lift = this model's MAP / the independently derived popularity MAP of the same segment."
+
+  - id: gq_reco_consistency_mart_equals_reco_eval_overall
+    question: Do the served reco metrics overall (all five models) equal the stored evaluation rows?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, domain: reco}
+    expect:
+      table:
+        - path: data
+          key: {model: keys.model, value: value}
+          columns:
+            customers_evaluated: metrics.customers_evaluated
+            map_at_12: {path: metrics.map_at_12, abs: 6.0e-5}
+            recall_at_12: {path: metrics.recall_at_12, abs: 6.0e-5}
+            coverage: {path: metrics.coverage, abs: 6.0e-5}
+            repurchase_share: {path: metrics.repurchase_share, abs: 6.0e-5}
+            lift_vs_popularity_map: {path: metrics.lift_vs_popularity_map, abs: 6.0e-5}
+          sql: |
+            WITH e AS (SELECT * FROM reco.reco_eval
+                       WHERE run_id = (SELECT run_id FROM reco.reco_runs WHERE kind = 'evaluation' ORDER BY as_of_date DESC, created_at DESC LIMIT 1)),
+                 pop AS (SELECT segment_type, segment, map_at_12 AS pop_map FROM e WHERE model = 'popularity')
+            SELECT e.model, e.segment AS value, e.customers AS customers_evaluated, e.map_at_12, e.recall_at_12, e.coverage,
+                   e.repurchase_share, e.map_at_12 / nullif(pop.pop_map, 0) AS lift_vs_popularity_map
+            FROM e JOIN pop USING (segment_type, segment) WHERE e.segment_type = 'overall'
+    covers: [Q18]
+    notes: "CONSISTENCY (overall): the mart/tool rows equal reco.reco_eval (lift recomputed as map / popularity map). Proves the dbt mart and the semantic layer carry the stored evaluation; correctness of the numbers themselves is proved by the INDEPENDENT gq_reco_<model>_* questions."
+
+  - id: gq_reco_consistency_mart_equals_reco_eval_by_age_band
+    question: Do the served reco metrics by age band (all five models) equal the stored evaluation rows?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: age_band, domain: reco}
+    expect:
+      table:
+        - path: data
+          key: {model: keys.model, value: value}
+          columns:
+            customers_evaluated: metrics.customers_evaluated
+            map_at_12: {path: metrics.map_at_12, abs: 6.0e-5}
+            recall_at_12: {path: metrics.recall_at_12, abs: 6.0e-5}
+            coverage: {path: metrics.coverage, abs: 6.0e-5}
+            repurchase_share: {path: metrics.repurchase_share, abs: 6.0e-5}
+            lift_vs_popularity_map: {path: metrics.lift_vs_popularity_map, abs: 6.0e-5}
+          sql: |
+            WITH e AS (SELECT * FROM reco.reco_eval
+                       WHERE run_id = (SELECT run_id FROM reco.reco_runs WHERE kind = 'evaluation' ORDER BY as_of_date DESC, created_at DESC LIMIT 1)),
+                 pop AS (SELECT segment_type, segment, map_at_12 AS pop_map FROM e WHERE model = 'popularity')
+            SELECT e.model, e.segment AS value, e.customers AS customers_evaluated, e.map_at_12, e.recall_at_12, e.coverage,
+                   e.repurchase_share, e.map_at_12 / nullif(pop.pop_map, 0) AS lift_vs_popularity_map
+            FROM e JOIN pop USING (segment_type, segment) WHERE e.segment_type = 'age_band'
+    covers: [Q18]
+    notes: "CONSISTENCY (by age band): the mart/tool rows equal reco.reco_eval (lift recomputed as map / popularity map). Proves the dbt mart and the semantic layer carry the stored evaluation; correctness of the numbers themselves is proved by the INDEPENDENT gq_reco_<model>_* questions."
+
+  - id: gq_reco_consistency_mart_equals_reco_eval_by_activity_level
+    question: Do the served reco metrics by activity level (all five models) equal the stored evaluation rows?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: activity_level, domain: reco}
+    expect:
+      table:
+        - path: data
+          key: {model: keys.model, value: value}
+          columns:
+            customers_evaluated: metrics.customers_evaluated
+            map_at_12: {path: metrics.map_at_12, abs: 6.0e-5}
+            recall_at_12: {path: metrics.recall_at_12, abs: 6.0e-5}
+            coverage: {path: metrics.coverage, abs: 6.0e-5}
+            repurchase_share: {path: metrics.repurchase_share, abs: 6.0e-5}
+            lift_vs_popularity_map: {path: metrics.lift_vs_popularity_map, abs: 6.0e-5}
+          sql: |
+            WITH e AS (SELECT * FROM reco.reco_eval
+                       WHERE run_id = (SELECT run_id FROM reco.reco_runs WHERE kind = 'evaluation' ORDER BY as_of_date DESC, created_at DESC LIMIT 1)),
+                 pop AS (SELECT segment_type, segment, map_at_12 AS pop_map FROM e WHERE model = 'popularity')
+            SELECT e.model, e.segment AS value, e.customers AS customers_evaluated, e.map_at_12, e.recall_at_12, e.coverage,
+                   e.repurchase_share, e.map_at_12 / nullif(pop.pop_map, 0) AS lift_vs_popularity_map
+            FROM e JOIN pop USING (segment_type, segment) WHERE e.segment_type = 'activity_level'
+    covers: [Q18]
+    notes: "CONSISTENCY (by activity level): the mart/tool rows equal reco.reco_eval (lift recomputed as map / popularity map). Proves the dbt mart and the semantic layer carry the stored evaluation; correctness of the numbers themselves is proved by the INDEPENDENT gq_reco_<model>_* questions."
+
+  - id: gq_reco_consistency_mart_equals_reco_eval_by_customer_type
+    question: Do the served reco metrics by customer type (all five models) equal the stored evaluation rows?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: customer_type, domain: reco}
+    expect:
+      table:
+        - path: data
+          key: {model: keys.model, value: value}
+          columns:
+            customers_evaluated: metrics.customers_evaluated
+            map_at_12: {path: metrics.map_at_12, abs: 6.0e-5}
+            recall_at_12: {path: metrics.recall_at_12, abs: 6.0e-5}
+            coverage: {path: metrics.coverage, abs: 6.0e-5}
+            repurchase_share: {path: metrics.repurchase_share, abs: 6.0e-5}
+            lift_vs_popularity_map: {path: metrics.lift_vs_popularity_map, abs: 6.0e-5}
+          sql: |
+            WITH e AS (SELECT * FROM reco.reco_eval
+                       WHERE run_id = (SELECT run_id FROM reco.reco_runs WHERE kind = 'evaluation' ORDER BY as_of_date DESC, created_at DESC LIMIT 1)),
+                 pop AS (SELECT segment_type, segment, map_at_12 AS pop_map FROM e WHERE model = 'popularity')
+            SELECT e.model, e.segment AS value, e.customers AS customers_evaluated, e.map_at_12, e.recall_at_12, e.coverage,
+                   e.repurchase_share, e.map_at_12 / nullif(pop.pop_map, 0) AS lift_vs_popularity_map
+            FROM e JOIN pop USING (segment_type, segment) WHERE e.segment_type = 'customer_type'
+    covers: [Q18]
+    notes: "CONSISTENCY (by customer type): the mart/tool rows equal reco.reco_eval (lift recomputed as map / popularity map). Proves the dbt mart and the semantic layer carry the stored evaluation; correctness of the numbers themselves is proved by the INDEPENDENT gq_reco_<model>_* questions."
+
+  - id: gq_reco_ranges_all_measures_in_unit_interval
+    question: Are all reco measures inside their valid ranges for every model and segment?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map], period_type: validation_window, breakdown: age_band, domain: reco}
+    expect:
+      in_range:
+        - {path: "data[*].metrics.map_at_12", min: 0, max: 1}
+        - {path: "data[*].metrics.recall_at_12", min: 0, max: 1}
+        - {path: "data[*].metrics.coverage", min: 0, max: 1}
+        - {path: "data[*].metrics.repurchase_share", min: 0, max: 1}
+        - {path: "data[*].metrics.customers_evaluated", min: 1}
+        - {path: "data[*].metrics.lift_vs_popularity_map", min: 0}
+    covers: [Q18]
+    notes: "CONSISTENCY (ranges): MAP, recall, coverage and repurchase share lie in [0, 1]; counts are positive; the lift is non-negative. Ordering constraint recall >= MAP is checked in gq_reco_recall_not_below_map."
+  - id: gq_reco_recall_not_below_map
+    question: Is recall@12 at least MAP@12 for every model overall?
+    tool: query_metrics
+    args: {metrics: [map_at_12, recall_at_12], period_type: validation_window, domain: reco}
+    expect:
+      sum_vs:
+        - {sum: ["data[keys.model=popularity].metrics.recall_at_12"], op: ge, vs: ["data[keys.model=popularity].metrics.map_at_12"]}
+        - {sum: ["data[keys.model=age_band_popularity].metrics.recall_at_12"], op: ge, vs: ["data[keys.model=age_band_popularity].metrics.map_at_12"]}
+        - {sum: ["data[keys.model=repurchase].metrics.recall_at_12"], op: ge, vs: ["data[keys.model=repurchase].metrics.map_at_12"]}
+        - {sum: ["data[keys.model=bought_together].metrics.recall_at_12"], op: ge, vs: ["data[keys.model=bought_together].metrics.map_at_12"]}
+        - {sum: ["data[keys.model=blend].metrics.recall_at_12"], op: ge, vs: ["data[keys.model=blend].metrics.map_at_12"]}
+    covers: [Q18]
+    notes: "CONSISTENCY (ordering): AP@12 <= recall@12 per customer (AP divides by min(12, n) and each hit adds at most 1), so the means obey the same order."
+  - id: gq_reco_popularity_lift_is_one
+    question: Is the lift of the popularity model against itself exactly 1 in every segment?
+    tool: query_metrics
+    args: {metrics: [lift_vs_popularity_map], period_type: validation_window, breakdown: activity_level, filters: {model: popularity}, domain: reco}
+    expect:
+      in_range:
+        - {path: "data[*].metrics.lift_vs_popularity_map", min: 1, max: 1}
+      length: {data: 4}
+    covers: [Q18]
+    notes: "CONSISTENCY (identity): lift = map / popularity map is 1 for the popularity model itself."
+  - id: gq_reco_repurchase_model_share_is_one_where_defined
+    question: Does the repurchase model recommend only articles the customer bought before (repurchase share 1, or not applicable)?
+    tool: query_metrics
+    args: {metrics: [repurchase_share], period_type: validation_window, breakdown: activity_level, filters: {model: repurchase}, domain: reco}
+    expect:
+      in_range:
+        - {path: "data[*].metrics.repurchase_share", min: 1, max: 1}
+      equals:
+        "data[value=new].metrics.repurchase_share": null
+    covers: [Q18]
+    notes: "CONSISTENCY (definition): the repurchase model lists only earlier articles, so every defined share is 1; the 'new' segment has no history and no recommendations, so its share is NULL (not applicable), never 0. The 'new' NULL and the 1.0 values are also recomputed independently in gq_reco_repurchase_by_activity_level."
+  - id: gq_reco_bought_together_new_customers_have_no_list
+    question: Does bought_together score 0 and cover nothing for customers without history (new)?
+    tool: query_metrics
+    args: {metrics: [map_at_12, recall_at_12, coverage, repurchase_share], period_type: validation_window, breakdown: customer_type, filters: {model: bought_together}, domain: reco}
+    expect:
+      equals:
+        "data[value=new].metrics.map_at_12": 0
+        "data[value=new].metrics.recall_at_12": 0
+        "data[value=new].metrics.coverage": 0
+        "data[value=new].metrics.repurchase_share": null
+    covers: [Q18]
+    notes: "CONSISTENCY (structure): a customer without purchases before the cutoff has no seed articles, so bought_together recommends nothing: MAP and recall 0, coverage 0, repurchase share not applicable."
+  - id: gq_reco_blend_cold_start_equals_age_band_popularity
+    question: For customers without history, is the blend identical to the age-band popularity list in every measure?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share], period_type: validation_window, breakdown: customer_type, domain: reco}
+    expect:
+      sum_vs:
+        - {sum: ["data[keys.model=blend,value=new].metrics.map_at_12"], op: eq, vs: ["data[keys.model=age_band_popularity,value=new].metrics.map_at_12"], abs: 1.0e-9}
+        - {sum: ["data[keys.model=blend,value=new].metrics.recall_at_12"], op: eq, vs: ["data[keys.model=age_band_popularity,value=new].metrics.recall_at_12"], abs: 1.0e-9}
+        - {sum: ["data[keys.model=blend,value=new].metrics.coverage"], op: eq, vs: ["data[keys.model=age_band_popularity,value=new].metrics.coverage"], abs: 1.0e-9}
+        - {sum: ["data[keys.model=blend,value=new].metrics.customers_evaluated"], op: eq, vs: ["data[keys.model=age_band_popularity,value=new].metrics.customers_evaluated"], abs: 1.0e-9}
+    covers: [Q18]
+    notes: "CONSISTENCY (design property from reco/README.md): a customer with no history gets the age-band list in the blend, so blend and age_band_popularity must agree on the 'new' customers; the age_band_popularity side is independently derived in gq_reco_age_band_popularity_by_customer_type."
+
+  - id: gq_reco_customers_evaluated_add_up_across_age_band
+    question: Do the customers evaluated of the age_band segments add up to the customers with a purchase in the validation window?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated], period_type: validation_window, breakdown: age_band, filters: {model: blend}, domain: reco}
+    expect:
+      sum_vs:
+        - sum: ["data[*].metrics.customers_evaluated"]
+          op: eq
+          sql: "SELECT count(DISTINCT customer_id) FROM silver.transactions WHERE t_dat BETWEEN DATE '{reco_val_start}' AND DATE '{reco_val_end}'"
+    covers: [Q18]
+    notes: "INDEPENDENT: customers_evaluated is the only measure that adds up across the segments of ONE dimension; the sum equals the distinct customers with a purchase in the validation window, counted on silver.transactions."
+
+  - id: gq_reco_customers_evaluated_add_up_across_activity_level
+    question: Do the customers evaluated of the activity_level segments add up to the customers with a purchase in the validation window?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated], period_type: validation_window, breakdown: activity_level, filters: {model: blend}, domain: reco}
+    expect:
+      sum_vs:
+        - sum: ["data[*].metrics.customers_evaluated"]
+          op: eq
+          sql: "SELECT count(DISTINCT customer_id) FROM silver.transactions WHERE t_dat BETWEEN DATE '{reco_val_start}' AND DATE '{reco_val_end}'"
+    covers: [Q18]
+    notes: "INDEPENDENT: customers_evaluated is the only measure that adds up across the segments of ONE dimension; the sum equals the distinct customers with a purchase in the validation window, counted on silver.transactions."
+
+  - id: gq_reco_customers_evaluated_add_up_across_customer_type
+    question: Do the customers evaluated of the customer_type segments add up to the customers with a purchase in the validation window?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated], period_type: validation_window, breakdown: customer_type, filters: {model: blend}, domain: reco}
+    expect:
+      sum_vs:
+        - sum: ["data[*].metrics.customers_evaluated"]
+          op: eq
+          sql: "SELECT count(DISTINCT customer_id) FROM silver.transactions WHERE t_dat BETWEEN DATE '{reco_val_start}' AND DATE '{reco_val_end}'"
+    covers: [Q18]
+    notes: "INDEPENDENT: customers_evaluated is the only measure that adds up across the segments of ONE dimension; the sum equals the distinct customers with a purchase in the validation window, counted on silver.transactions."
+
+  - id: gq_reco_customers_evaluated_same_for_every_model
+    question: Are the same customers evaluated for every model (customers evaluated equal across the five models)?
+    tool: query_metrics
+    args: {metrics: [customers_evaluated], period_type: validation_window, domain: reco}
+    expect:
+      length: {data: 5}
+      sum_vs:
+        - sum: ["data[*].metrics.customers_evaluated"]
+          op: eq
+          sql: "SELECT 5 * count(DISTINCT customer_id) FROM silver.transactions WHERE t_dat BETWEEN DATE '{reco_val_start}' AND DATE '{reco_val_end}'"
+    covers: [Q18]
+    notes: "INDEPENDENT: five rows (one per model), each with the same customers (silver count x 5); the rows must never be summed in practice, here the sum only proves they are equal."
+  - id: gq_reco_period_label_and_data_through
+    question: Which evaluation period do the reco metrics describe and how fresh is it?
+    tool: query_metrics
+    args: {metrics: [map_at_12], period_type: validation_window, filters: {model: popularity}, domain: reco}
+    expect:
+      equals:
+        "period.periods[0]": "2020-09-16..2020-09-22 (cutoff 2020-09-15)"
+        data_through: "2020-09-22"
+        "data[0].period_start": "2020-09-16"
+        "data[0].period_end": "2020-09-22"
+        "data[0].is_partial": false
+      sql_equals:
+        "data[0].period_end": "SELECT strftime(max(t_dat), '%Y-%m-%d') FROM silver.transactions"
+    covers: [Q18]
+    notes: "INDEPENDENT: the validation window is 2020-09-16..2020-09-22 and its end equals the last transaction date in silver (the frozen as-of date). Label text updated: the period label now carries the run cutoff so two runs on the same window cannot collide."
+  - id: gq_reco_refuses_query_daily
+    question: What is the MAP@12 per day?
+    tool: query_daily
+    args: {metrics: [map_at_12], start_date: "2020-09-16", end_date: "2020-09-22", domain: reco}
+    expect:
+      raises: "reco has no daily grain"
+    covers: [Q18]
+    notes: "Refusal with the actionable advice (use query_metrics with breakdown on domain reco; list_periods for the runs)."
+  - id: gq_reco_refuses_get_trend
+    question: How did MAP@12 trend over time?
+    tool: get_trend
+    args: {metric: map_at_12, grain: day, start: "2020-09-16", end: "2020-09-22", domain: reco}
+    expect:
+      raises: "reco has no daily grain"
+    covers: [Q18]
+    notes: "Refusal: no time series, the periods are evaluation runs."
+  - id: gq_reco_refuses_get_breakdown
+    question: Break down MAP@12 by age band with get_breakdown.
+    tool: get_breakdown
+    args: {metric: map_at_12, period_type: validation_window, dims: [age_band], domain: reco}
+    expect:
+      raises: "Use query_metrics(metrics, period_type, breakdown=<dimension>, domain='reco')"
+    covers: [Q18]
+    notes: "Refusal that names the replacement call (query_metrics with breakdown)."
+  - id: gq_reco_refuses_compare_periods
+    question: How did MAP@12 change between two evaluation runs?
+    tool: compare_periods
+    args: {metric: map_at_12, period_type: validation_window, p1: "2020-09-16..2020-09-22 (cutoff 2020-09-15)", p2: "2020-09-16..2020-09-22 (cutoff 2020-09-15)", domain: reco}
+    expect:
+      raises: "evaluation runs (hold-out windows), not comparable time periods"
+    covers: [Q18]
+    notes: "Refusal: two evaluation runs are not a business change over time."
+  - id: gq_reco_refuses_analyze_rca
+    question: Why did MAP@12 change?
+    tool: analyze_rca
+    args: {metric: map_at_12, period_type: validation_window, p1: "2020-09-16..2020-09-22 (cutoff 2020-09-15)", p2: "2020-09-16..2020-09-22 (cutoff 2020-09-15)", domain: reco}
+    expect:
+      raises: "evaluation runs (hold-out windows), not comparable time periods"
+    covers: [Q18]
+    notes: "Refusal with the actionable message (compare models and segments with query_metrics and get_question_tree)."
+  - id: gq_reco_explain_map_at_12
+    question: What is MAP@12 and how is it calculated?
+    tool: explain_metric
+    args: {metric: map_at_12, domain: reco}
+    expect:
+      equals:
+        domain: reco
+        metric: map_at_12
+        label: "MAP@12"
+        additivity: non_additive
+        unit: "score 0-1"
+      contains:
+        formula: "min(12, distinct purchased articles)"
+        description: "average precision at 12"
+      any:
+        - {path: rules, match: {id: BR07}}
+    covers: [Q18]
+    notes: "The definition carries the Kaggle MAP@12 formula, the non-additivity and the age-band rule BR07."
+  - id: gq_reco_map_refused_when_draft
+    question: Is MAP@12 refused by default while it is not certified?
+    tool: query_metrics
+    args: {metrics: [map_at_12], period_type: validation_window, domain: reco, require_certified: true}
+    setup: {draft: ["reco.map_at_12"]}
+    expect:
+      raises: "not certified"
+    covers: [Q18]
+    notes: "Certification gate on the reco domain: in a TEMP copy of semantic/ with map_at_12 forced to draft, the default (certified-only) mode refuses it."

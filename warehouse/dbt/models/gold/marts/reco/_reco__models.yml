@@ -1,0 +1,350 @@
+# Reco marts: contract enforced, every column defined. EXCEPTION to the four-mart rule: three marts (no daily grain).
+version: 2
+models:
+- name: mart_reco_period
+  description: 'Period catalogue of the reco domain: ONE row per evaluation run (period_type validation_window). The reco domain has no daily
+    grain, so it has three contracted marts instead of four (README of dbt). Reads reco.reco_eval and reco.reco_runs (written by Python); empty
+    on a fresh warehouse.'
+  meta:
+    grain: one row per evaluation run (validation window)
+    owner: data
+    domain: reco
+  columns:
+  - name: period_type
+    data_type: varchar
+    description: 'Kind of period. The reco domain has one: validation_window, the hold-out window of an evaluation run.'
+    meta: &id001
+      business_name: Period type
+      unit: text
+      allowed_values: &id002
+      - validation_window
+    data_tests:
+    - not_null
+  - name: period_label
+    data_type: varchar
+    description: "Readable run label 'YYYY-MM-DD..YYYY-MM-DD (cutoff YYYY-MM-DD)' = validation_start..validation_end (cutoff cutoff_date) of the run; unique per run."
+    meta: &id003
+      business_name: Period label
+      unit: text
+    data_tests:
+    - not_null
+  - name: period_sort
+    data_type: integer
+    description: 'Sort key, unique per run: validation_end as yyyymmdd x 100 + days from cutoff_date to validation_end (0..99).'
+    meta: &id004
+      business_name: Period sort
+      unit: number
+    data_tests:
+    - not_null
+  - name: period_start
+    data_type: date
+    description: First day of the validation window (reco_eval.validation_start).
+    meta: &id005
+      business_name: Period start
+      unit: date
+    data_tests:
+    - not_null
+  - name: period_end
+    data_type: date
+    description: Last day of the validation window (reco_eval.validation_end).
+    meta: &id006
+      business_name: Period end
+      unit: date
+    data_tests:
+    - not_null
+  - name: is_partial
+    data_type: boolean
+    description: 'Always false: a validation window is complete by construction.'
+    meta: &id007
+      business_name: Is partial
+      unit: flag
+    data_tests:
+    - not_null
+  - name: data_through
+    data_type: date
+    description: As-of date of the run (reco_runs.as_of_date; var as_of_date when the run row is missing).
+    meta: &id008
+      business_name: Data through
+      unit: date
+    data_tests:
+    - not_null
+  - name: run_id
+    data_type: varchar
+    description: Evaluation run id, 'eval_<cutoff>_<validation_end>'.
+    meta:
+      business_name: Run id
+      unit: text
+    data_tests:
+    - not_null
+    - unique
+  - name: cutoff_date
+    data_type: date
+    description: Last day of the training data of the run; the validation window starts the day after.
+    meta:
+      business_name: Cutoff date
+      unit: date
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true
+- name: mart_reco_metrics_period
+  description: Offline evaluation metrics per period (evaluation run) x model x breakdown. breakdown '(All)' is the model's overall row; otherwise
+    one of age_band, activity_level, customer_type with that dimension's value in its column and the other dimension columns '(All)'. There is
+    NO cross-model total row. Measures are NON-additive fractions computed in Python (reco.evaluate); this mart only selects them. lift_vs_popularity_map
+    is the one ratio stored (computed in SQL from the popularity row of the same run, breakdown and segment). Depends on mart_reco_period and
+    source reco.reco_eval.
+  meta:
+    grain: one row per period x model x (overall | dimension x value)
+    owner: data
+    domain: reco
+  columns:
+  - name: period_type
+    data_type: varchar
+    description: 'Kind of period. The reco domain has one: validation_window, the hold-out window of an evaluation run.'
+    meta: *id001
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: *id002
+  - name: period_label
+    data_type: varchar
+    description: "Readable run label 'YYYY-MM-DD..YYYY-MM-DD (cutoff YYYY-MM-DD)' = validation_start..validation_end (cutoff cutoff_date) of the run; unique per run."
+    meta: *id003
+    data_tests:
+    - not_null
+  - name: period_sort
+    data_type: integer
+    description: 'Sort key, unique per run: validation_end as yyyymmdd x 100 + days from cutoff_date to validation_end (0..99).'
+    meta: *id004
+    data_tests:
+    - not_null
+  - name: period_start
+    data_type: date
+    description: First day of the validation window (reco_eval.validation_start).
+    meta: *id005
+    data_tests:
+    - not_null
+  - name: period_end
+    data_type: date
+    description: Last day of the validation window (reco_eval.validation_end).
+    meta: *id006
+    data_tests:
+    - not_null
+  - name: is_partial
+    data_type: boolean
+    description: 'Always false: a validation window is complete by construction.'
+    meta: *id007
+    data_tests:
+    - not_null
+  - name: data_through
+    data_type: date
+    description: As-of date of the run (reco_runs.as_of_date; var as_of_date when the run row is missing).
+    meta: *id008
+    data_tests:
+    - not_null
+  - name: run_id
+    data_type: varchar
+    description: Evaluation run id, 'eval_<cutoff>_<validation_end>'.
+    meta:
+      business_name: Run id
+      unit: text
+    data_tests:
+    - not_null
+  - name: model
+    data_type: varchar
+    description: Recommendation model evaluated (always a concrete model, never a total).
+    meta:
+      business_name: Model
+      unit: text
+      allowed_values: &id009
+      - popularity
+      - age_band_popularity
+      - repurchase
+      - bought_together
+      - blend
+      caveat: 'No ''(All)'' model row exists: metrics of different models are never summed. mart_has_total_row is applied per model.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: *id009
+  - name: breakdown
+    data_type: varchar
+    description: 'Which grid the row belongs to: ''(All)'' for the model''s overall row, otherwise the name of the single dimension split on this
+      row.'
+    meta:
+      business_name: Breakdown
+      unit: text
+      allowed_values:
+      - (All)
+      - age_band
+      - activity_level
+      - customer_type
+      caveat: 'Used by test mart_has_total_row: exactly one total row per period and model.'
+    data_tests:
+    - not_null
+    - mart_has_total_row:
+        arguments:
+          partition_by:
+          - run_id
+          - model
+  - name: age_band
+    data_type: varchar
+    description: Age band of the customers (BR07) when breakdown = age_band; '(All)' otherwise.
+    meta:
+      business_name: Age band
+      unit: text
+      allowed_values: &id010
+      - <25
+      - 25-34
+      - 35-44
+      - 45-54
+      - 55+
+      - Unknown
+      - (All)
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: *id010
+  - name: activity_level
+    data_type: varchar
+    description: Purchase-activity level of the customers at the cutoff date when breakdown = activity_level (as defined by reco.evaluate); '(All)'
+      otherwise.
+    meta:
+      business_name: Activity level
+      unit: text
+      allowed_values: &id011
+      - active_frequent
+      - active_light
+      - lapsed
+      - new
+      - (All)
+      caveat: Segments defined by the Python evaluator (reco/data.py); '(All)' = not split by this dimension.
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: *id011
+  - name: customer_type
+    data_type: varchar
+    description: Customer type at the cutoff date when breakdown = customer_type (existing = with purchase history before the cutoff, new = without);
+      '(All)' otherwise.
+    meta:
+      business_name: Customer type
+      unit: text
+      allowed_values: &id012
+      - existing
+      - new
+      - (All)
+      caveat: existing = has purchase history before the cutoff, new = none; '(All)' = not split by this dimension.
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values: *id012
+  - name: customers_evaluated
+    data_type: bigint
+    description: Customers evaluated in the row (those who bought in the validation window and were scored). Adds up across the segments of one
+      dimension.
+    meta:
+      business_name: Customers evaluated
+      unit: count
+      caveat: Not additive across models (same customers) or periods.
+    data_tests:
+    - not_null
+  - name: map_at_12
+    data_type: double
+    description: Mean average precision at 12 recommendations, in [0, 1].
+    meta:
+      business_name: MAP@12
+      unit: ratio
+      caveat: Non-additive; computed in Python.
+    data_tests:
+    - not_null
+  - name: recall_at_12
+    data_type: double
+    description: Share of the purchased articles found in the 12 recommendations, in [0, 1].
+    meta:
+      business_name: Recall@12
+      unit: ratio
+      caveat: Non-additive; computed in Python.
+    data_tests:
+    - not_null
+  - name: coverage
+    data_type: double
+    description: Share of the catalogue that the model recommends at least once, in [0, 1].
+    meta:
+      business_name: Coverage
+      unit: ratio
+      caveat: Non-additive; computed over the whole evaluated population of the segment.
+    data_tests:
+    - not_null
+  - name: repurchase_share
+    data_type: double
+    description: 'Share of the recommended slots that are articles the customer already bought, in [0, 1]. Null when undefined: the model cannot
+      repurchase for customers without history (segment ''new'').'
+    meta:
+      business_name: Repurchase share
+      unit: ratio
+      caveat: Non-additive; computed in Python. Null for models/segments where no recommended slot can be a repurchase (e.g. repurchase and bought_together
+        for new customers).
+  - name: lift_vs_popularity_map
+    data_type: double
+    description: map_at_12 divided by map_at_12 of the 'popularity' model in the same run, breakdown and segment; 1 for popularity itself; null
+      when the popularity MAP is 0.
+    meta:
+      business_name: Lift vs popularity (MAP)
+      unit: ratio
+      caveat: Ratio of non-additive measures; never aggregate it, recompute from map_at_12 when re-grouping.
+  config:
+    contract:
+      enforced: true
+- name: mart_reco_data_status
+  description: 'Freshness and row counts per Python-built reco table (schema reco). On a fresh warehouse the tables are empty: row_count 0, null
+    latest_at and as_of_date.'
+  meta:
+    grain: one row per reco table
+    owner: data
+    domain: reco
+  columns:
+  - name: source
+    data_type: varchar
+    description: Reco table name.
+    meta:
+      business_name: Source
+      unit: text
+      allowed_values:
+      - reco_eval
+      - reco_predictions
+      - reco_runs
+    data_tests:
+    - not_null
+    - unique
+  - name: latest_at
+    data_type: timestamp
+    description: 'Latest write: max evaluated_at (reco_eval), max created_at (reco_runs), start of max as_of_date (reco_predictions has no timestamp).
+      Wall-clock time of the Python run, not the frozen clock. Null when the table is empty.'
+    meta:
+      business_name: Latest at
+      unit: timestamp
+      caveat: Wall-clock time of the run; do not compare with as_of_date.
+  - name: row_count
+    data_type: bigint
+    description: Rows in the table.
+    meta:
+      business_name: Row count
+      unit: count
+    data_tests:
+    - not_null
+  - name: as_of_date
+    data_type: date
+    description: 'Data date the table covers: max validation_end (reco_eval) or max as_of_date (others). Null when empty; never after var as_of_date.'
+    meta:
+      business_name: As-of date
+      unit: date
+  config:
+    contract:
+      enforced: true

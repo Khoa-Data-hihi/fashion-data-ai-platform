@@ -1,0 +1,173 @@
+# SQL fragments shared by the reco golden questions (expanded as <<name>> by tests/integration/test_golden_questions.py).
+# They RE-DERIVE the offline evaluation from silver.* only (silver.transactions, silver.customers, silver.articles):
+# truth = distinct articles bought in the validation window; targets = customers with >= 1 such purchase; segments
+# (age band, activity level, customer type) recomputed at the cutoff; the five models re-implemented in SQL from their
+# DOCUMENTED rules (reco/README.md, reco/config.yml parameters as {placeholders}); AP@12 / recall@12 / coverage /
+# repurchase share computed per customer and aggregated. Written without calling reco/*.py. Fragments are CTE lists
+# (no leading WITH, no trailing comma); the `stack_*` fragments assemble a complete CTE chain ending in `seg_m`
+# (model, b = breakdown, v = segment value, customers_evaluated, map_at_12, recall_at_12, coverage, repurchase_share).
+fragments:
+  common: |
+    truth AS (SELECT DISTINCT customer_id, article_id FROM silver.transactions
+              WHERE t_dat BETWEEN DATE '{reco_val_start}' AND DATE '{reco_val_end}'),
+    ntrue AS (SELECT customer_id, count(*) AS n_true FROM truth GROUP BY 1),
+    last_buy AS (SELECT customer_id, max(t_dat) AS last_d FROM silver.transactions
+                 WHERE t_dat <= DATE '{reco_cutoff}' GROUP BY 1),
+    freq AS (SELECT customer_id, count(DISTINCT t_dat) AS n_days FROM silver.transactions
+             WHERE t_dat <= DATE '{reco_cutoff}' AND t_dat > DATE '{reco_cutoff}' - INTERVAL {activity_frequency_window_days} DAY
+             GROUP BY 1),
+    tgt AS (SELECT n.customer_id, coalesce(c.age_band, 'Unknown') AS age_band,
+                   CASE WHEN l.customer_id IS NULL THEN 'new' ELSE 'existing' END AS customer_type,
+                   CASE WHEN l.customer_id IS NULL THEN 'new'
+                        WHEN date_diff('day', l.last_d, DATE '{reco_cutoff}') > {active_window_days} THEN 'lapsed'
+                        WHEN coalesce(f.n_days, 0) >= {activity_frequent_min_purchase_days} THEN 'active_frequent'
+                        ELSE 'active_light' END AS activity_level
+            FROM ntrue n LEFT JOIN silver.customers c USING (customer_id)
+                 LEFT JOIN last_buy l USING (customer_id) LEFT JOIN freq f USING (customer_id)),
+    past AS (SELECT DISTINCT customer_id, article_id FROM silver.transactions WHERE t_dat <= DATE '{reco_cutoff}'),
+    cat AS (SELECT count(DISTINCT article_id) AS n_cat FROM silver.articles),
+    win AS (SELECT customer_id, article_id FROM silver.transactions
+            WHERE t_dat <= DATE '{reco_cutoff}' AND t_dat > DATE '{reco_cutoff}' - INTERVAL {popularity_window_days} DAY),
+    gn AS (SELECT article_id, count(*) AS g_n FROM win GROUP BY 1),
+    cand_pop AS (SELECT t.customer_id, g.article_id, row_number() OVER (PARTITION BY t.customer_id ORDER BY g.g_n DESC, g.article_id) AS rnk
+                 FROM tgt t CROSS JOIN gn g QUALIFY rnk <= {popularity_pool_size})
+  band: |
+    band_n AS (SELECT coalesce(c.age_band, 'Unknown') AS age_band, w.article_id, count(*) AS b_n
+               FROM win w LEFT JOIN silver.customers c USING (customer_id) GROUP BY 1, 2),
+    cand_band AS (SELECT t.customer_id, g.article_id,
+                         row_number() OVER (PARTITION BY t.customer_id
+                                            ORDER BY CASE WHEN t.age_band = 'Unknown' THEN 0 ELSE coalesce(b.b_n, 0) END DESC,
+                                                     g.g_n DESC, g.article_id) AS rnk
+                  FROM tgt t CROSS JOIN gn g LEFT JOIN band_n b ON b.age_band = t.age_band AND b.article_id = g.article_id
+                  QUALIFY rnk <= {age_band_popularity_pool_size})
+  rep: |
+    cand_rep AS (SELECT customer_id, article_id,
+                        row_number() OVER (PARTITION BY customer_id ORDER BY round(score, 10) DESC, article_id) AS rnk
+                 FROM (SELECT x.customer_id, x.article_id,
+                              sum(power(0.5, date_diff('day', x.t_dat, DATE '{reco_cutoff}') / {repurchase_half_life_days}.0)) AS score
+                       FROM silver.transactions x JOIN tgt USING (customer_id)
+                       WHERE x.t_dat <= DATE '{reco_cutoff}' AND x.t_dat > DATE '{reco_cutoff}' - INTERVAL {repurchase_lookback_days} DAY
+                       GROUP BY 1, 2)
+                 QUALIFY rnk <= {repurchase_pool_size})
+  bt: |
+    d AS (SELECT DISTINCT customer_id, article_id, t_dat FROM silver.transactions
+          WHERE t_dat <= DATE '{reco_cutoff}' AND t_dat > DATE '{reco_cutoff}' - INTERVAL {bought_together_cooccurrence_lookback_days} DAY),
+    cnt AS (SELECT article_id, count(DISTINCT customer_id) AS n FROM d GROUP BY 1),
+    pairs AS (SELECT x.article_id AS a, y.article_id AS b, count(DISTINCT x.customer_id) AS shared
+              FROM d x JOIN d y ON x.customer_id = y.customer_id AND x.article_id <> y.article_id
+                   AND abs(date_diff('day', x.t_dat, y.t_dat)) <= {bought_together_pair_window_days}
+              GROUP BY 1, 2 HAVING count(DISTINCT x.customer_id) >= {bought_together_min_pair_customers}),
+    nb AS (SELECT a, b, sim FROM (SELECT p.a, p.b, p.shared / sqrt(ca.n * cb.n) AS sim,
+                                         row_number() OVER (PARTITION BY p.a ORDER BY p.shared / sqrt(ca.n * cb.n) DESC, p.b) AS r
+                                  FROM pairs p JOIN cnt ca ON ca.article_id = p.a JOIN cnt cb ON cb.article_id = p.b)
+           WHERE r <= {bought_together_neighbours_per_article}),
+    seeds AS (SELECT x.customer_id, x.article_id, max(x.t_dat) AS last_d FROM silver.transactions x JOIN tgt USING (customer_id)
+              WHERE x.t_dat <= DATE '{reco_cutoff}' AND x.t_dat > DATE '{reco_cutoff}' - INTERVAL {bought_together_seed_days} DAY GROUP BY 1, 2),
+    owned AS (SELECT DISTINCT x.customer_id, x.article_id FROM silver.transactions x JOIN tgt USING (customer_id)
+              WHERE x.t_dat <= DATE '{reco_cutoff}' AND x.t_dat > DATE '{reco_cutoff}' - INTERVAL {repurchase_lookback_days} DAY),
+    cand_bt AS (SELECT customer_id, article_id,
+                       row_number() OVER (PARTITION BY customer_id ORDER BY round(score, 10) DESC, article_id) AS rnk
+                FROM (SELECT s.customer_id, n.b AS article_id,
+                             sum(n.sim * power(0.5, date_diff('day', s.last_d, DATE '{reco_cutoff}') / {bought_together_seed_half_life_days}.0)) AS score
+                      FROM seeds s JOIN nb n ON n.a = s.article_id GROUP BY 1, 2) sc
+                WHERE NOT EXISTS (SELECT 1 FROM owned o WHERE o.customer_id = sc.customer_id AND o.article_id = sc.article_id)
+                QUALIFY rnk <= {bought_together_pool_size})
+  blend: |
+    contrib AS (SELECT customer_id, article_id, {blend_weights_repurchase}::DOUBLE / ({blend_rrf_k} + rnk) AS c FROM cand_rep
+                UNION ALL SELECT customer_id, article_id, {blend_weights_bought_together}::DOUBLE / ({blend_rrf_k} + rnk) FROM cand_bt
+                UNION ALL SELECT customer_id, article_id, {blend_weights_age_band_popularity}::DOUBLE / ({blend_rrf_k} + rnk) FROM cand_band
+                UNION ALL SELECT customer_id, article_id, {blend_weights_popularity}::DOUBLE / ({blend_rrf_k} + rnk) FROM cand_pop),
+    warm AS (SELECT customer_id, article_id,
+                    row_number() OVER (PARTITION BY customer_id ORDER BY round(score, 10) DESC, article_id) AS rnk
+             FROM (SELECT c.customer_id, c.article_id, sum(c.c) AS score FROM contrib c JOIN tgt t USING (customer_id)
+                   WHERE t.customer_type = 'existing' GROUP BY 1, 2)
+             QUALIFY rnk <= {reco_k}),
+    rec_blend AS (SELECT customer_id, article_id, rnk FROM warm
+                  UNION ALL SELECT b.customer_id, b.article_id, b.rnk FROM cand_band b JOIN tgt t USING (customer_id)
+                  WHERE t.customer_type = 'new' AND b.rnk <= {reco_k})
+  rec_pop: |
+    rec_pop AS (SELECT customer_id, article_id, rnk FROM cand_pop WHERE rnk <= {reco_k})
+  rec_band: |
+    rec_band AS (SELECT customer_id, article_id, rnk FROM cand_band WHERE rnk <= {reco_k})
+  rec_rep: |
+    rec_rep AS (SELECT customer_id, article_id, rnk FROM cand_rep WHERE rnk <= {reco_k})
+  rec_bt: |
+    rec_bt AS (SELECT customer_id, article_id, rnk FROM cand_bt WHERE rnk <= {reco_k})
+  metrics: |
+    hits AS (SELECT r.model, r.customer_id, r.rnk,
+                    row_number() OVER (PARTITION BY r.model, r.customer_id ORDER BY r.rnk) AS hit_n
+             FROM rec_all r JOIN truth USING (customer_id, article_id)),
+    ap_c AS (SELECT model, customer_id, sum(hit_n::DOUBLE / rnk) AS s, count(*) AS n_hit FROM hits GROUP BY 1, 2),
+    models AS (SELECT DISTINCT model FROM rec_all),
+    per_cust AS (SELECT m.model, t.customer_id, coalesce(a.s, 0) / least({reco_k}, n.n_true) AS ap,
+                        coalesce(a.n_hit, 0)::DOUBLE / n.n_true AS rc
+                 FROM models m CROSS JOIN tgt t JOIN ntrue n USING (customer_id)
+                      LEFT JOIN ap_c a ON a.model = m.model AND a.customer_id = t.customer_id),
+    seg AS (SELECT customer_id, '(All)' AS b, '(All)' AS v FROM tgt
+            UNION ALL SELECT customer_id, 'age_band', age_band FROM tgt
+            UNION ALL SELECT customer_id, 'activity_level', activity_level FROM tgt
+            UNION ALL SELECT customer_id, 'customer_type', customer_type FROM tgt),
+    seg_a AS (SELECT p.model, s.b, s.v, count(*) AS customers, avg(p.ap) AS map_at_12, avg(p.rc) AS recall_at_12
+              FROM per_cust p JOIN seg s USING (customer_id) GROUP BY 1, 2, 3),
+    seg_c AS (SELECT r.model, s.b, s.v, count(DISTINCT r.article_id) AS n_art, count(*) AS n_slots,
+                     sum(CASE WHEN p.article_id IS NOT NULL THEN 1 ELSE 0 END) AS n_rep
+              FROM rec_all r JOIN seg s USING (customer_id) LEFT JOIN past p USING (customer_id, article_id) GROUP BY 1, 2, 3),
+    seg_m AS (SELECT a.model, a.b, a.v, a.customers AS customers_evaluated, a.map_at_12, a.recall_at_12,
+                     coalesce(c.n_art, 0)::DOUBLE / (SELECT n_cat FROM cat) AS coverage,
+                     c.n_rep::DOUBLE / nullif(c.n_slots, 0) AS repurchase_share
+              FROM seg_a a LEFT JOIN seg_c c USING (model, b, v))
+  stack_popularity: |
+    <<common>>,
+    <<rec_pop>>,
+    rec_all AS (SELECT 'popularity' AS model, customer_id, article_id, rnk FROM rec_pop),
+    <<metrics>>
+  stack_age_band_popularity: |
+    <<common>>,
+    <<band>>,
+    <<rec_pop>>,
+    <<rec_band>>,
+    rec_all AS (SELECT 'popularity' AS model, customer_id, article_id, rnk FROM rec_pop
+                UNION ALL SELECT 'age_band_popularity', customer_id, article_id, rnk FROM rec_band),
+    <<metrics>>
+  stack_repurchase: |
+    <<common>>,
+    <<rep>>,
+    <<rec_pop>>,
+    <<rec_rep>>,
+    rec_all AS (SELECT 'popularity' AS model, customer_id, article_id, rnk FROM rec_pop
+                UNION ALL SELECT 'repurchase', customer_id, article_id, rnk FROM rec_rep),
+    <<metrics>>
+  stack_bought_together: |
+    <<common>>,
+    <<bt>>,
+    <<rec_pop>>,
+    <<rec_bt>>,
+    rec_all AS (SELECT 'popularity' AS model, customer_id, article_id, rnk FROM rec_pop
+                UNION ALL SELECT 'bought_together', customer_id, article_id, rnk FROM rec_bt),
+    <<metrics>>
+  stack_blend: |
+    <<common>>,
+    <<band>>,
+    <<rep>>,
+    <<bt>>,
+    <<blend>>,
+    <<rec_pop>>,
+    rec_all AS (SELECT 'popularity' AS model, customer_id, article_id, rnk FROM rec_pop
+                UNION ALL SELECT 'blend', customer_id, article_id, rnk FROM rec_blend),
+    <<metrics>>
+  stack_all: |
+    <<common>>,
+    <<band>>,
+    <<rep>>,
+    <<bt>>,
+    <<blend>>,
+    <<rec_pop>>,
+    <<rec_band>>,
+    <<rec_rep>>,
+    <<rec_bt>>,
+    rec_all AS (SELECT 'popularity' AS model, customer_id, article_id, rnk FROM rec_pop
+                UNION ALL SELECT 'age_band_popularity', customer_id, article_id, rnk FROM rec_band
+                UNION ALL SELECT 'repurchase', customer_id, article_id, rnk FROM rec_rep
+                UNION ALL SELECT 'bought_together', customer_id, article_id, rnk FROM rec_bt
+                UNION ALL SELECT 'blend', customer_id, article_id, rnk FROM rec_blend),
+    <<metrics>>

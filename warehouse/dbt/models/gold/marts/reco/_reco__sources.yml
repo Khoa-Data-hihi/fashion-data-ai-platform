@@ -1,0 +1,192 @@
+# Python-built tables in schema `reco`. dbt only reads them (never creates or drops them); the on-run-start hook ensure_reco_sources
+# creates them EMPTY when missing (fresh warehouse), see macros/reco_guard.sql.
+version: 2
+sources:
+- name: reco
+  schema: reco
+  description: Recommendation engine output (reco.baselines, reco.evaluate).
+  tables:
+  - name: reco_predictions
+    description: Top-12 recommendations per customer written by reco.baselines (Python). One row per customer x rank x model x as_of_date.
+    meta:
+      grain: one row per customer x rank x model x as_of_date
+      owner: data
+      written_by: Python (reco package), not dbt
+    columns:
+    - name: customer_id
+      data_type: varchar
+      description: Customer id (text, 64-char hash).
+      meta:
+        business_name: Customer id
+        unit: text
+    - name: rank
+      data_type: integer
+      description: Rank 1..12, 1 = best.
+      meta:
+        business_name: Rank
+        unit: number
+    - name: article_id
+      data_type: varchar
+      description: Recommended article (text, keeps leading zeros).
+      meta:
+        business_name: Article id
+        unit: text
+    - name: score
+      data_type: double
+      description: Model score; comparable only within one model.
+      meta:
+        business_name: Score
+        unit: number
+    - name: reason
+      data_type: varchar
+      description: Short reason label shown with the recommendation.
+      meta:
+        business_name: Reason
+        unit: text
+    - name: model
+      data_type: varchar
+      description: Model that produced the row.
+      meta:
+        business_name: Model
+        unit: text
+    - name: as_of_date
+      data_type: date
+      description: Date the recommendations were made for.
+      meta:
+        business_name: As-of date
+        unit: date
+  - name: reco_eval
+    description: 'Offline evaluation of each model over a hold-out validation window, written by reco.evaluate (Python): one row per run x model
+      x segment.'
+    meta:
+      grain: one row per run x model x segment_type x segment
+      owner: data
+      written_by: Python (reco package), not dbt
+    columns:
+    - name: run_id
+      data_type: varchar
+      description: Evaluation run id, 'eval_<cutoff>_<validation_end>'.
+      meta:
+        business_name: Run id
+        unit: text
+    - name: model
+      data_type: varchar
+      description: Model evaluated.
+      meta:
+        business_name: Model
+        unit: text
+    - name: segment_type
+      data_type: varchar
+      description: overall, age_band, activity_level or customer_type.
+      meta:
+        business_name: Segment type
+        unit: text
+    - name: segment
+      data_type: varchar
+      description: Segment value; '(All)' for overall.
+      meta:
+        business_name: Segment
+        unit: text
+    - name: customers
+      data_type: bigint
+      description: Customers evaluated in the segment.
+      meta:
+        business_name: Customers
+        unit: count
+    - name: map_at_12
+      data_type: double
+      description: MAP@12.
+      meta:
+        business_name: MAP@12
+        unit: ratio
+    - name: recall_at_12
+      data_type: double
+      description: Recall@12.
+      meta:
+        business_name: Recall@12
+        unit: ratio
+    - name: coverage
+      data_type: double
+      description: Catalogue coverage.
+      meta:
+        business_name: Coverage
+        unit: ratio
+    - name: repurchase_share
+      data_type: double
+      description: Share of recommended slots already bought by the customer.
+      meta:
+        business_name: Repurchase share
+        unit: ratio
+    - name: evaluated_at
+      data_type: timestamp
+      description: Wall-clock time of the evaluation run.
+      meta:
+        business_name: Evaluated at
+        unit: timestamp
+    - name: cutoff_date
+      data_type: date
+      description: Last training day.
+      meta:
+        business_name: Cutoff date
+        unit: date
+    - name: validation_start
+      data_type: date
+      description: First day of the validation window.
+      meta:
+        business_name: Validation start
+        unit: date
+    - name: validation_end
+      data_type: date
+      description: Last day of the validation window.
+      meta:
+        business_name: Validation end
+        unit: date
+  - name: reco_runs
+    description: Run log of the recommendation engine (one row per serving or evaluation run), written by reco.baselines and reco.evaluate.
+    meta:
+      grain: one row per run_id
+      owner: data
+      written_by: Python (reco package), not dbt
+    columns:
+    - name: run_id
+      data_type: varchar
+      description: Run id, 'serving_<date>' or 'eval_<cutoff>_<validation_end>'.
+      meta:
+        business_name: Run id
+        unit: text
+    - name: kind
+      data_type: varchar
+      description: serving or evaluation.
+      meta:
+        business_name: Kind
+        unit: text
+    - name: as_of_date
+      data_type: date
+      description: As-of date of the run.
+      meta:
+        business_name: As-of date
+        unit: date
+    - name: cutoff_date
+      data_type: date
+      description: Last training day.
+      meta:
+        business_name: Cutoff date
+        unit: date
+    - name: params_json
+      data_type: varchar
+      description: Run parameters (config) as JSON.
+      meta:
+        business_name: Params
+        unit: text
+    - name: created_at
+      data_type: timestamp
+      description: Wall-clock time the run was written.
+      meta:
+        business_name: Created at
+        unit: timestamp
+    - name: code_version
+      data_type: varchar
+      description: Short hash of the reco sources and config.
+      meta:
+        business_name: Code version
+        unit: text

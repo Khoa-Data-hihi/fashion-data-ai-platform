@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system - fashion-data-ai-platform portal</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<style>
+  /* showcase-only helpers */
+  .swatches { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; padding: 0; margin: 0; }
+  .swatches li { width: 88px; font-size: var(--text-xs); }
+  .swatches i { display: block; height: 32px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); }
+  .showcase-h { font-size: var(--text-lg); }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<!-- The real shell (grouped sidebar) lives in index.html; this page shows the components only. -->
+
+<main class="page" id="main">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Design system showcase</h1>
+      <p class="page-purpose">Every component below uses only tokens.css and base.css. All numbers are demo values.</p>
+    </div>
+    <p class="asof">Data as of 2020-09-22</p>
+  </div>
+
+  <div class="banner banner--warning" role="note">
+    <div><span class="banner__title">Demo values.</span> Nothing on this page comes from the warehouse. Prices are shown as a price index, never a currency.</div>
+  </div>
+
+  <form class="filter-bar" aria-label="Filters" onsubmit="return false">
+    <div class="filter-bar__field">
+      <label class="filter-bar__label" for="f-period">Period</label>
+      <select id="f-period"><option>Last 13 ISO weeks to 2020-09-22</option><option>Full history</option></select>
+    </div>
+    <div class="filter-bar__field">
+      <label class="filter-bar__label" for="f-dim">Split by</label>
+      <select id="f-dim"><option>Index group</option><option>Sales channel</option></select>
+    </div>
+    <button class="btn" type="submit">Apply</button>
+    <button class="btn btn--secondary" type="reset">Reset</button>
+  </form>
+
+  <section aria-labelledby="h-kpi">
+    <h2 class="showcase-h" id="h-kpi">KPI tiles</h2>
+    <div class="kpi-row" style="margin-top: var(--space-3)">
+      <div class="kpi-tile">
+        <span class="kpi-tile__label">Sales index</span>
+        <span class="kpi-tile__value">128.4 <span class="kpi-tile__unit">price index</span></span>
+        <span class="kpi-tile__delta kpi-tile__delta--good">&#9650; +4.2% vs prior period</span>
+        <span class="kpi-tile__period">Last 13 ISO weeks - demo values</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-tile__label">Active customers</span>
+        <span class="kpi-tile__value">52,310</span>
+        <span class="kpi-tile__delta kpi-tile__delta--bad">&#9660; -1.8% vs prior period</span>
+        <span class="kpi-tile__period">Last 13 ISO weeks - demo values</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-tile__label">Online share <span class="badge badge--draft">Draft metric</span></span>
+        <span class="kpi-tile__value">61.0 <span class="kpi-tile__unit">%</span></span>
+        <span class="kpi-tile__delta kpi-tile__delta--neutral">&#9644; 0.0 pp vs prior period</span>
+        <span class="kpi-tile__period">Last 13 ISO weeks - demo values</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="skeleton" style="width: 60%"></span>
+        <span class="skeleton" style="height: 2em; width: 80%"></span>
+        <span class="sr-only">Loading</span>
+        <span class="kpi-tile__period">Loading state</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid-2">
+    <figure class="chart-card" aria-labelledby="c1-title" aria-describedby="c1-desc">
+      <h2 class="chart-card__title" id="c1-title">Weekly sales index by channel</h2>
+      <p class="chart-card__sub">Price index, ISO weeks 2020-W27 to 2020-W39 (demo values)</p>
+      <div class="chart-card__body">
+        <svg viewBox="0 0 480 220" role="img" aria-label="Line chart of weekly sales index for two channels, demo values">
+          <g stroke="#e7e7e7" stroke-width="1">
+            <line x1="40" y1="20" x2="470" y2="20"/><line x1="40" y1="70" x2="470" y2="70"/>
+            <line x1="40" y1="120" x2="470" y2="120"/><line x1="40" y1="170" x2="470" y2="170"/>
+          </g>
+          <line x1="40" y1="170" x2="470" y2="170" stroke="#8a8f98" stroke-width="1"/>
+          <g font-size="11" fill="#565b64" font-family="system-ui, sans-serif">
+            <text x="34" y="174" text-anchor="end">0</text><text x="34" y="124" text-anchor="end">50</text>
+            <text x="34" y="74" text-anchor="end">100</text><text x="34" y="24" text-anchor="end">150</text>
+            <text x="40" y="190">W27</text><text x="250" y="190" text-anchor="middle">W33</text><text x="470" y="190" text-anchor="end">W39</text>
+          </g>
+          <polyline fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" points="40,60 90,55 140,62 190,48 240,52 290,40 340,45 390,38 440,42 470,36"/>
+          <polyline fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" points="40,120 90,118 140,126 190,112 240,116 290,108 340,114 390,104 440,110 470,100"/>
+          <circle cx="470" cy="36" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/>
+          <circle cx="470" cy="100" r="4" fill="#f47230" stroke="#fff" stroke-width="2"/>
+          <text x="470" y="28" font-size="11" text-anchor="end" fill="#1b1d21" font-family="system-ui, sans-serif">Online</text>
+          <text x="470" y="92" font-size="11" text-anchor="end" fill="#1b1d21" font-family="system-ui, sans-serif">Store</text>
+        </svg>
+        <ul class="chart-legend">
+          <li class="chart-legend__item"><span class="chart-legend__swatch"></span>Online</li>
+          <li class="chart-legend__item"><span class="chart-legend__swatch chart-legend__swatch--2"></span>Store</li>
+        </ul>
+      </div>
+      <figcaption class="chart-card__note" id="c1-desc">Text alternative: both channels rise slightly over 13 weeks; online stays above store. Demo values. Data as of 2020-09-22.</figcaption>
+    </figure>
+
+    <div class="chart-card">
+      <h2 class="chart-card__title">Chart states</h2>
+      <div class="chart-card__body" style="display: grid; gap: var(--space-3)">
+        <div class="state"><p class="state__title">No data for this filter</p><p>Try a wider period.</p></div>
+        <div class="state state--error" role="alert"><p class="state__title">Could not load this chart</p><p>The portal API did not answer.</p><button class="btn" type="button">Retry</button></div>
+        <div class="state" role="status" aria-live="polite"><span class="skeleton" style="width: 70%; margin: 0 auto"></span><p style="margin-top: var(--space-2)">Loading...</p></div>
+      </div>
+    </div>
+  </div>
+
+  <section aria-labelledby="h-table">
+    <h2 class="showcase-h" id="h-table">Table</h2>
+    <div class="table-wrap" style="margin-top: var(--space-3)">
+      <table class="data-table">
+        <caption>Sales index by index group, last 13 ISO weeks (demo values)</caption>
+        <thead><tr><th scope="col">Index group</th><th scope="col" class="num">Sales index</th><th scope="col" class="num">Change vs prior</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Ladieswear</th><td class="num">64.2</td><td class="num">+3.1%</td></tr>
+          <tr><th scope="row">Divided</th><td class="num">31.7</td><td class="num">-2.4%</td></tr>
+          <tr><th scope="row">(All)</th><td class="num">128.4</td><td class="num">+4.2%</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-banner">
+    <h2 class="showcase-h" id="h-banner">Banners and badges</h2>
+    <div style="display: grid; gap: var(--space-3); margin-top: var(--space-3)">
+      <div class="banner banner--info" role="note"><div><span class="banner__title">Info.</span> Weeks are ISO weeks (Monday start).</div></div>
+      <div class="banner banner--warning" role="note"><div><span class="banner__title">Warning.</span> This metric is a draft and is not certified.</div></div>
+      <div class="banner banner--error" role="alert"><div><span class="banner__title">Error.</span> The warehouse is locked by another writer.</div></div>
+      <p><span class="badge badge--draft">Draft</span> <span class="badge badge--reviewed">Reviewed</span> <span class="badge badge--published">Published</span></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-reports">
+    <h2 class="showcase-h" id="h-reports">Review desk report cards</h2>
+    <div class="grid-2" style="margin-top: var(--space-3)">
+      <article class="report-card">
+        <h3 class="report-card__title">Weekly review: sales index drop in Divided</h3>
+        <p class="report-card__meta"><span class="badge badge--draft">Draft</span> Skill: weekly-review - data through 2020-09-22 (demo)</p>
+        <ul class="report-card__checks"><li>Every number traces to a tool call: pass</li><li>Totals reconcile: pass</li><li>data_through present: pass</li></ul>
+        <div class="report-card__actions"><button class="btn" type="button">Mark reviewed</button><button class="btn btn--secondary" type="button">Open trace</button></div>
+      </article>
+      <article class="report-card">
+        <h3 class="report-card__title">Cohort retention, 2019 signups</h3>
+        <p class="report-card__meta"><span class="badge badge--published">Published</span> Reviewer: demo user - data through 2020-09-22 (demo)</p>
+        <ul class="report-card__checks"><li>Every number traces to a tool call: pass</li></ul>
+        <div class="report-card__actions"><button class="btn btn--secondary" type="button">Open report</button></div>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-tokens">
+    <h2 class="showcase-h" id="h-tokens">Colour tokens</h2>
+    <p class="chart-card__sub">Categorical (fixed order), sequential, diverging</p>
+    <ul class="swatches" style="margin-top: var(--space-3)">
+      <li><i style="background: var(--series-1)"></i>series-1</li><li><i style="background: var(--series-2)"></i>series-2</li>
+      <li><i style="background: var(--series-3)"></i>series-3</li><li><i style="background: var(--series-4)"></i>series-4</li>
+      <li><i style="background: var(--series-5)"></i>series-5</li><li><i style="background: var(--series-6)"></i>series-6</li>
+      <li><i style="background: var(--series-7)"></i>series-7</li><li><i style="background: var(--series-8)"></i>series-8</li>
+    </ul>
+    <ul class="swatches" style="margin-top: var(--space-3)">
+      <li><i style="background: var(--seq-1)"></i>seq-1</li><li><i style="background: var(--seq-2)"></i>seq-2</li>
+      <li><i style="background: var(--seq-3)"></i>seq-3</li><li><i style="background: var(--seq-4)"></i>seq-4</li>
+      <li><i style="background: var(--seq-5)"></i>seq-5</li><li><i style="background: var(--seq-6)"></i>seq-6</li>
+    </ul>
+    <ul class="swatches" style="margin-top: var(--space-3)">
+      <li><i style="background: var(--div-neg-3)"></i>div-neg-3</li><li><i style="background: var(--div-neg-2)"></i>div-neg-2</li>
+      <li><i style="background: var(--div-neg-1)"></i>div-neg-1</li><li><i style="background: var(--div-mid)"></i>div-mid</li>
+      <li><i style="background: var(--div-pos-1)"></i>div-pos-1</li><li><i style="background: var(--div-pos-2)"></i>div-pos-2</li>
+      <li><i style="background: var(--div-pos-3)"></i>div-pos-3</li>
+    </ul>
+  </section>
+
+  <p class="page-footnote">Data as of 2020-09-22 (data_through). Period: last 13 ISO weeks. Price values are a price index, not a currency. Demo values only.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,51 @@
+{
+  "generator": "scripts/make_sample.py",
+  "generator_version": 1,
+  "synthetic": true,
+  "contains_real_hm_data": false,
+  "seed": 42,
+  "params": {
+    "customers": 5000,
+    "articles": 2000,
+    "lines": 200000
+  },
+  "date_range": {
+    "min": "2018-09-20",
+    "max": "2020-09-22",
+    "as_of": "2020-09-22"
+  },
+  "row_counts": {
+    "transactions": 195349,
+    "customers": 5000,
+    "articles": 2000
+  },
+  "files": {
+    "transactions.parquet": {
+      "rows": 195349,
+      "bytes": 1068502,
+      "sha256": "78fc47d1fa24a21fcaa1c79a03dd6cbb5fc3b6d14eac5b1438166af6f498abcc"
+    },
+    "customers.parquet": {
+      "rows": 5000,
+      "bytes": 207362,
+      "sha256": "d7bf210ce77a01db42de216d7946e5e882d00cdab868f8cad4c3b59c7e8928d9"
+    },
+    "articles.parquet": {
+      "rows": 2000,
+      "bytes": 58701,
+      "sha256": "ec7fd68012db8113044d4ba7ff61a6780e05f256d2df88cb1200a8a742324fb8"
+    }
+  },
+  "covid_effect": {
+    "store_weekly_mean_pre8w": 1648.9,
+    "store_weekly_mean_closure": 627.5,
+    "store_ratio": 0.381,
+    "online_weekly_mean_pre8w": 611.2,
+    "online_weekly_mean_closure": 814.8,
+    "online_ratio": 1.333
+  },
+  "libraries": {
+    "numpy": "2.5.5",
+    "pyarrow": "26.0.1"
+  }
+}

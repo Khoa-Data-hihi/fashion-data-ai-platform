@@ -1,0 +1,14 @@
+# Question: Why did the sales concentration of the top 1% of articles (BR12) change between two periods?
+# Data limits: no web, stock, margin or promotion data, so supply or markdown effects cannot be separated from demand.
+# Rank-based: each row has its own top 1%, so segment values are compared as rates, never summed. Money is a price index (BR01).
+# New articles exclude launch-censored ones (BR08). Channel is not a product dimension; BR05 mapping is not used here
+# (assumed, unconfirmed). Descriptive only.
+id: why_assortment_concentration_changed
+question: "Why did the top-1% sales concentration change between two periods?"
+root_metric: top1pct_concentration
+decompose: []
+branches:
+  - {by: index_group,    question: "Which index group became more or less concentrated?"}
+  - {by: garment_group,  question: "Which garment group became more or less concentrated?"}
+  - {by: colour_group,   question: "Which colour group became more or less concentrated?"}
+stop_when: "a branch explains at least 80% of the change, or depth reaches 3"

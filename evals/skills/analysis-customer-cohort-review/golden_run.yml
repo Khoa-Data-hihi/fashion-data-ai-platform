@@ -1,0 +1,97 @@
+skill: analysis-customer-cohort-review
+report: docs/reports/2026-12-07-customer-cohort-review-2020-08.md
+inputs: period_type=month, p1=2020-07, p2=2020-08, segment=club_member_status
+data_through: '2020-09-22'
+required_sections:
+- Summary
+- Evidence index
+- Drivers
+- Caveats
+- Next questions
+required_text:
+- synthetic
+- BR05
+notes: 'EXACT on the committed synthetic sample: the expected numbers are copied from the skill''s `## Golden run` table (not from the report) and compared with fresh
+  tool output; the precheck re-executes every evidence entry of the report. They validate tooling, not H&M facts.'
+key_numbers:
+- id: N1
+  label: New customers 2020-08
+  tool: query_metrics
+  args:
+    metrics:
+    - new_customers
+    - active_customers
+    - returning_customers
+    - new_share
+    - repeat_rate
+    period_type: month
+    periods:
+    - 2020-07
+    - 2020-08
+    domain: customer
+  path: data[period=2020-08].metrics.new_customers
+  expected: 125
+  abs_tolerance: 0
+  evidence_id: E2
+- id: N2
+  label: Change of new customers
+  tool: analyze_rca
+  args:
+    metric: new_customers
+    period_type: month
+    p1: 2020-07
+    p2: 2020-08
+    domain: customer
+  path: total_change.pct
+  expected: -6.72
+  abs_tolerance: 0.005000001
+  evidence_id: E3
+- id: N3
+  label: Age band 25-34 explains
+  tool: analyze_rca
+  args:
+    metric: new_customers
+    period_type: month
+    p1: 2020-07
+    p2: 2020-08
+    domain: customer
+  path: branches[dimension=age_band].top_drivers[value=25-34].explains_pct
+  expected: 133.33
+  abs_tolerance: 0.005000001
+  evidence_id: E13
+- id: N4
+  label: Repeat rate 2020-08
+  tool: query_metrics
+  args:
+    metrics:
+    - new_customers
+    - active_customers
+    - returning_customers
+    - new_share
+    - repeat_rate
+    period_type: month
+    periods:
+    - 2020-07
+    - 2020-08
+    domain: customer
+  path: data[period=2020-08].metrics.repeat_rate
+  expected: 0.56644433
+  abs_tolerance: 6.0e-09
+  evidence_id: E11
+- id: N5
+  label: Active club members, new
+  tool: query_metrics
+  args:
+    metrics:
+    - active_customers
+    - new_customers
+    - repeat_rate
+    period_type: month
+    periods:
+    - 2020-08
+    breakdown: club_member_status
+    domain: customer
+  path: data[value=ACTIVE].metrics.new_customers
+  expected: 115
+  abs_tolerance: 0
+  evidence_id: E18

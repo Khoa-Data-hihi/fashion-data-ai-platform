@@ -1,0 +1,534 @@
+# Product marts (docs/design.md 7.4): contract enforced, every column defined. Two extra tables (cohort / lifecycle) are not part of the four-mart contract but also have a contract.
+version: 2
+models:
+- name: mart_product_period
+  description: 'Period catalogue of the product domain: LTD (data start to as_of_date), every ISO week and every calendar month. Same logic as
+    mart_sales_period (macro period_catalogue).'
+  meta:
+    grain: one row per period (ltd, week, month)
+    owner: data
+    domain: product
+  columns:
+  - name: period_type
+    data_type: varchar
+    description: 'Kind of period: ltd, week or month.'
+    meta:
+      business_name: Period type
+      unit: text
+      allowed_values:
+      - ltd
+      - week
+      - month
+    data_tests:
+    - not_null
+  - name: period_label
+    data_type: varchar
+    description: 'Readable period: ''LTD'', ISO week ''2020-W12'' or month ''2020-03''.'
+    meta:
+      business_name: Period label
+      unit: text
+    data_tests:
+    - not_null
+  - name: period_sort
+    data_type: integer
+    description: 'Sort key inside period_type: 0 for LTD, iso_year*100+iso_week for weeks, year*100+month for months.'
+    meta:
+      business_name: Period sort
+      unit: number
+    data_tests:
+    - not_null
+  - name: period_start
+    data_type: date
+    description: First calendar day of the period (Monday for weeks, day 1 for months, data start for LTD).
+    meta:
+      business_name: Period start
+      unit: date
+    data_tests:
+    - not_null
+  - name: period_end
+    data_type: date
+    description: Last day of the period, capped at as_of_date.
+    meta:
+      business_name: Period end
+      unit: date
+    data_tests:
+    - not_null
+  - name: is_partial
+    data_type: boolean
+    description: 'True when the data does not cover the whole period: it ends after as_of_date or starts before the data start (BR06).'
+    meta:
+      business_name: Is partial
+      unit: flag
+      caveat: True for the first and the last period when incomplete (2018-W38 starts before the data, the final week/month ends at the as-of
+        date); LTD is never partial. Compare partial periods with care.
+    data_tests:
+    - not_null
+  - name: data_through
+    data_type: date
+    description: Last day covered by the data (= as_of_date, 2020-09-22).
+    meta:
+      business_name: Data through
+      unit: date
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true
+- name: mart_product_metrics_period
+  description: One row per period x grid row. The grid is ONE total row (breakdown '(All)', every dimension '(All)') plus, for each of the five
+    product dimensions, one row per value with the other dimensions '(All)' (one at a time). EVERY row is computed from the article x period base,
+    never by summing other rows. Each article has one value per dimension, so articles_sold, new_articles, sales and units add up across the values
+    of one dimension but articles do not add up across periods; top1pct_* never add up. Ratio top1pct_concentration is NOT stored (top1pct_sales
+    / sales). Depends on int_product__article_period (fact_sales_line, dim_article) and mart_product_period.
+  meta:
+    grain: one row per period x (total row | dimension x value)
+    owner: data
+    domain: product
+  columns:
+  - name: period_type
+    data_type: varchar
+    description: 'Kind of period: ltd, week or month.'
+    meta:
+      business_name: Period type
+      unit: text
+      allowed_values:
+      - ltd
+      - week
+      - month
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - ltd
+          - week
+          - month
+  - name: period_label
+    data_type: varchar
+    description: 'Readable period: ''LTD'', ISO week ''2020-W12'' or month ''2020-03''.'
+    meta:
+      business_name: Period label
+      unit: text
+    data_tests:
+    - not_null
+  - name: period_sort
+    data_type: integer
+    description: 'Sort key inside period_type: 0 for LTD, iso_year*100+iso_week for weeks, year*100+month for months.'
+    meta:
+      business_name: Period sort
+      unit: number
+    data_tests:
+    - not_null
+  - name: period_start
+    data_type: date
+    description: First calendar day of the period (Monday for weeks, day 1 for months, data start for LTD).
+    meta:
+      business_name: Period start
+      unit: date
+    data_tests:
+    - not_null
+  - name: period_end
+    data_type: date
+    description: Last day of the period, capped at as_of_date.
+    meta:
+      business_name: Period end
+      unit: date
+    data_tests:
+    - not_null
+  - name: is_partial
+    data_type: boolean
+    description: 'True when the data does not cover the whole period: it ends after as_of_date or starts before the data start (BR06).'
+    meta:
+      business_name: Is partial
+      unit: flag
+      caveat: True for the first and the last period when incomplete (2018-W38 starts before the data, the final week/month ends at the as-of
+        date); LTD is never partial. Compare partial periods with care.
+    data_tests:
+    - not_null
+  - name: data_through
+    data_type: date
+    description: Last day covered by the data (= as_of_date, 2020-09-22).
+    meta:
+      business_name: Data through
+      unit: date
+    data_tests:
+    - not_null
+  - name: breakdown
+    data_type: varchar
+    description: 'Which grid the row belongs to: ''(All)'' for the one total row, otherwise the name of the single dimension that is split on
+      this row.'
+    meta:
+      business_name: Breakdown
+      unit: text
+      allowed_values:
+      - (All)
+      - index_group
+      - product_type
+      - garment_group
+      - colour_group
+      - department
+      caveat: 'Used by test mart_has_total_row: exactly one total row per period.'
+    data_tests:
+    - not_null
+    - mart_has_total_row
+  - name: index_group
+    data_type: varchar
+    description: Value of dim_article.index_group_name of the article. '(All)' = not split by this dimension; '(unknown)' = no article match.
+    meta:
+      business_name: Index group
+      unit: text
+      allowed_values:
+      - Ladieswear
+      - Divided
+      - Menswear
+      - Sport
+      - Baby/Children
+      - (unknown)
+      - (All)
+      caveat: 'One dimension at a time: only the row of breakdown = ''index_group'' (or the total row) has a value here; never sum rows across
+        breakdowns.'
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - Ladieswear
+          - Divided
+          - Menswear
+          - Sport
+          - Baby/Children
+          - (unknown)
+          - (All)
+  - name: product_type
+    data_type: varchar
+    description: Value of dim_article.product_type_name of the article. '(All)' = not split by this dimension; '(unknown)' = no article match.
+    meta:
+      business_name: Product type
+      unit: text
+      caveat: 'One dimension at a time: only the row of breakdown = ''product_type'' (or the total row) has a value here; never sum rows across
+        breakdowns.'
+    data_tests:
+    - not_null
+  - name: garment_group
+    data_type: varchar
+    description: Value of dim_article.garment_group_name of the article. '(All)' = not split by this dimension; '(unknown)' = no article match.
+    meta:
+      business_name: Garment group
+      unit: text
+      caveat: 'One dimension at a time: only the row of breakdown = ''garment_group'' (or the total row) has a value here; never sum rows across
+        breakdowns.'
+    data_tests:
+    - not_null
+  - name: colour_group
+    data_type: varchar
+    description: Value of dim_article.colour_group_name of the article. '(All)' = not split by this dimension; '(unknown)' = no article match.
+    meta:
+      business_name: Colour group
+      unit: text
+      caveat: 'One dimension at a time: only the row of breakdown = ''colour_group'' (or the total row) has a value here; never sum rows across
+        breakdowns.'
+    data_tests:
+    - not_null
+  - name: department
+    data_type: varchar
+    description: Value of dim_article.department_name of the article. '(All)' = not split by this dimension; '(unknown)' = no article match.
+    meta:
+      business_name: Department
+      unit: text
+      caveat: 'One dimension at a time: only the row of breakdown = ''department'' (or the total row) has a value here; never sum rows across
+        breakdowns.'
+    data_tests:
+    - not_null
+  - name: articles_sold
+    data_type: bigint
+    description: Distinct articles with at least one sale in the period.
+    meta:
+      business_name: Articles sold
+      unit: count
+      caveat: Non-additive across periods (distinct articles); adds up across the values of ONE dimension (each article has one value). Includes
+        launch-censored articles (BR08 only restricts new_articles and the lifecycle table).
+    data_tests:
+    - not_null
+  - name: new_articles
+    data_type: bigint
+    description: Articles whose first sale date (BR08) lies in the period and that are not launch-censored (first sale after the first launch_warmup_weeks
+      weeks of the data).
+    meta:
+      business_name: New articles
+      unit: count
+      caveat: 'Non-additive across periods (distinct articles); adds up across the values of ONE dimension (each article has one value). '
+    data_tests:
+    - not_null
+  - name: sales
+    data_type: double
+    description: Gross sales (sum of price) of the articles in the row. Additive across periods and across the values of one dimension.
+    meta:
+      business_name: Sales (price index)
+      unit: price index
+      caveat: Not currency (BR01).
+    data_tests:
+    - not_null
+  - name: units
+    data_type: bigint
+    description: Units sold. Additive across periods and across the values of one dimension.
+    meta:
+      business_name: Units
+      unit: count
+    data_tests:
+    - not_null
+  - name: top1pct_sales
+    data_type: double
+    description: 'Sales of the top 1% articles by sales inside the row: top1pct_articles articles ranked by sales descending, ties broken by article_id
+      ascending.'
+    meta:
+      business_name: Top 1% sales (price index)
+      unit: price index
+      caveat: Rank-based, never additive (across periods or dimension values). top1pct_concentration = top1pct_sales / sales at query time.
+    data_tests:
+    - not_null
+  - name: top1pct_articles
+    data_type: bigint
+    description: 'Number of articles counted in top1pct_sales: max(1, ceil(top_articles_share * articles_sold)) with top_articles_share = 0.01;
+      exactly that many, ties at the boundary are not all included.'
+    meta:
+      business_name: Top 1% articles
+      unit: count
+      caveat: Rank-based, never additive.
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true
+- name: mart_product_metrics_daily
+  description: 'Additive measures by day x index_group x product_type. No ''(All)'' rows: totals are sums. Only sales, units, lines.'
+  meta:
+    grain: one row per day x index group x product type (days with sales)
+    owner: data
+    domain: product
+  columns:
+  - name: date_day
+    data_type: date
+    description: Calendar day of the sale.
+    meta:
+      business_name: Date
+      unit: date
+    data_tests:
+    - not_null
+  - name: index_group
+    data_type: varchar
+    description: Value of dim_article.index_group_name of the article. '(unknown)' when there is no article match.
+    meta:
+      business_name: Index group
+      unit: text
+      allowed_values:
+      - Ladieswear
+      - Divided
+      - Menswear
+      - Sport
+      - Baby/Children
+      - (unknown)
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - Ladieswear
+          - Divided
+          - Menswear
+          - Sport
+          - Baby/Children
+          - (unknown)
+    - mart_no_total_rows
+  - name: product_type
+    data_type: varchar
+    description: Value of dim_article.product_type_name of the article. '(unknown)' when there is no article match.
+    meta:
+      business_name: Product type
+      unit: text
+    data_tests:
+    - not_null
+    - mart_no_total_rows
+  - name: sales
+    data_type: double
+    description: Gross sales (sum of price) of the day and dimension values. Additive.
+    meta:
+      business_name: Sales (price index)
+      unit: price index
+      caveat: Not currency (BR01).
+    data_tests:
+    - not_null
+  - name: units
+    data_type: bigint
+    description: Units sold (rows of fact_sales_line). Additive.
+    meta:
+      business_name: Units
+      unit: count
+    data_tests:
+    - not_null
+  - name: lines
+    data_type: bigint
+    description: Sales lines. Equals units because each source row is one unit; kept as its own column for the semantic layer.
+    meta:
+      business_name: Lines
+      unit: count
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true
+- name: mart_product_data_status
+  description: Freshness (latest_at = true max transaction date) and row counts per source table of the product domain; as_of_date is the frozen
+    clock, latest_at <= as_of_date.
+  meta:
+    grain: one row per source table
+    owner: data
+    domain: product
+  columns:
+  - name: source
+    data_type: varchar
+    description: Source table name.
+    meta:
+      business_name: Source
+      unit: text
+      allowed_values:
+      - transactions
+      - articles
+    data_tests:
+    - not_null
+    - unique
+  - name: latest_at
+    data_type: date
+    description: 'Freshness: the true latest transaction date max(t_dat) of transactions. For customers and articles (no date) it equals the as-of
+      date. It is <= as_of_date; do not confuse with as_of_date, the frozen clock.'
+    meta:
+      business_name: Latest at
+      unit: date
+    data_tests:
+    - not_null
+  - name: row_count
+    data_type: bigint
+    description: Rows of the silver table of that source.
+    meta:
+      business_name: Row count
+      unit: count
+    data_tests:
+    - not_null
+  - name: as_of_date
+    data_type: date
+    description: Frozen clock (var as_of_date, 2020-09-22), a constant; the data may end earlier (see latest_at).
+    meta:
+      business_name: As-of date
+      unit: date
+    data_tests:
+    - not_null
+  - name: gold_table
+    data_type: varchar
+    description: Gold table built from the source (fact_sales_line, dim_article).
+    meta:
+      business_name: Gold table
+      unit: text
+  - name: gold_row_count
+    data_type: bigint
+    description: Rows of that gold table; equals row_count (flags, not filters).
+    meta:
+      business_name: Gold row count
+      unit: count
+  config:
+    contract:
+      enforced: true
+- name: mart_product_lifecycle
+  description: 'EXTRA table, not part of the four-mart contract: launch cohorts (first sale ISO week x index group) by weeks since launch, EXCLUDING
+    launch-censored articles (BR08). Zero-activity weeks up to the as-of week are included. Ratios (sell-through, sales per article) are computed
+    at query time.'
+  meta:
+    grain: one row per first_sale_week x index_group x weeks_since_launch
+    owner: data
+    domain: product
+    contract_scope: extra table (not one of the four marts)
+  columns:
+  - name: first_sale_week
+    data_type: date
+    description: Monday of the ISO week of the article's first sale (launch week, BR08). Launch-censored articles are excluded.
+    meta:
+      business_name: Launch week
+      unit: date
+    data_tests:
+    - not_null
+  - name: index_group
+    data_type: varchar
+    description: Index group of the launched articles ('(unknown)' when no article match).
+    meta:
+      business_name: Index group
+      unit: text
+      allowed_values:
+      - Ladieswear
+      - Divided
+      - Menswear
+      - Sport
+      - Baby/Children
+      - (unknown)
+    data_tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - Ladieswear
+          - Divided
+          - Menswear
+          - Sport
+          - Baby/Children
+          - (unknown)
+  - name: weeks_since_launch
+    data_type: integer
+    description: 'ISO weeks since the launch week: 0 = the launch week itself.'
+    meta:
+      business_name: Weeks since launch
+      unit: weeks
+    data_tests:
+    - not_null
+  - name: cohort_articles
+    data_type: bigint
+    description: Articles launched in that week and index group. Repeats on every row of the cohort.
+    meta:
+      business_name: Cohort articles
+      unit: count
+      caveat: Never sum over weeks_since_launch.
+    data_tests:
+    - not_null
+  - name: articles_active
+    data_type: bigint
+    description: Distinct cohort articles with a sale in that week. 0 when none.
+    meta:
+      business_name: Articles active
+      unit: count
+      caveat: Sell-through = articles_active / cohort_articles at query time.
+    data_tests:
+    - not_null
+  - name: sales
+    data_type: double
+    description: Gross sales (sum of price) of the cohort in that week.
+    meta:
+      business_name: Sales (price index)
+      unit: price index
+      caveat: Not currency (BR01).
+    data_tests:
+    - not_null
+  - name: units
+    data_type: bigint
+    description: Units sold by the cohort in that week.
+    meta:
+      business_name: Units
+      unit: count
+    data_tests:
+    - not_null
+  - name: is_partial
+    data_type: boolean
+    description: True when that calendar week ends after as_of_date.
+    meta:
+      business_name: Is partial
+      unit: flag
+    data_tests:
+    - not_null
+  config:
+    contract:
+      enforced: true

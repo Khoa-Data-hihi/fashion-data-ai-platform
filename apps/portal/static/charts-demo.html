@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chart demo - fashion-data-ai-platform portal</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/layout.css">
+<link rel="stylesheet" href="css/charts.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<main class="page" id="main">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Chart library demo</h1>
+      <p class="page-purpose">Every chart type of js/charts.js. All numbers are demo values and do not come from the warehouse. Prices are a price index.</p>
+    </div>
+    <p class="asof">Data as of 2020-09-22</p>
+  </div>
+  <div class="grid-2">
+  <section class="chart-card" data-demo="line" aria-labelledby="h-line">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-line">Line, three series</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Weekly sales by channel. COVID band and two numbered annotations.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  <section class="chart-card" data-demo="line-cropped" aria-labelledby="h-line-cropped">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-line-cropped">Line, single series, cropped axis</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Shows the axis-cropped note and the area wash.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  </div>
+  <section class="chart-card" data-demo="line-many" aria-labelledby="h-line-many">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-line-many">Line, more than five series</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">More than 5 series: direct labels where they fit, legend, table open by default.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  <div class="grid-2">
+  <section class="chart-card" data-demo="bar-h" aria-labelledby="h-bar-h">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-bar-h">Horizontal bar</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Sorted, zero baseline, value at the tip.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  <section class="chart-card" data-demo="bar-v" aria-labelledby="h-bar-v">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-bar-v">Vertical bar</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Sorted columns with the value on the cap.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  </div>
+  <div class="grid-2">
+  <section class="chart-card" data-demo="stacked" aria-labelledby="h-stacked">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-stacked">Stacked bar (horizontal)</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Three parts, 2px gaps, labels only where they fit.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  <section class="chart-card" data-demo="stacked-norm" aria-labelledby="h-stacked-norm">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-stacked-norm">Stacked bar (vertical, normalised)</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Scaled to 100% for display.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  </div>
+  <div class="grid-2">
+  <section class="chart-card" data-demo="heatmap" aria-labelledby="h-heatmap">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-heatmap">Heatmap (sequential)</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Cohort retention; blank cells are not yet observable.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  <section class="chart-card" data-demo="heatmap-div" aria-labelledby="h-heatmap-div">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-heatmap-div">Heatmap (diverging)</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Polarity around a grey midpoint.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  </div>
+  <div class="grid-2">
+  <section class="chart-card" data-demo="waterfall" aria-labelledby="h-waterfall">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-waterfall">Waterfall</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Signed steps between two totals (RCA).</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  <section class="chart-card" data-demo="contribution" aria-labelledby="h-contribution">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-contribution">Contribution bars</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Signed shares, sorted by size (RCA).</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  </div>
+  <section class="chart-card" data-demo="scatter" aria-labelledby="h-scatter">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-scatter">Scatter</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Hit area 24px; arrow keys walk the points.</p>
+    <div class="chart-card__body demo-host"></div>
+  </section>
+  <section class="chart-card" data-demo="sparkline" aria-labelledby="h-spark">
+    <div class="chart-card__head"><h2 class="chart-card__title" id="h-spark">Sparklines</h2> <span class="demo-tag">demo values</span></div>
+    <p class="chart-card__sub">Inline trends for KPI tiles (no table toggle; the label carries first, last, low and high).</p>
+    <div class="chart-card__body">
+      <p>Store <span class="demo-spark"></span></p>
+      <p>Online <span class="demo-spark"></span></p>
+    </div>
+  </section>
+</main>
+<script src="js/charts.js"></script>
+<script src="js/charts-demo.js"></script>
+</body>
+</html>

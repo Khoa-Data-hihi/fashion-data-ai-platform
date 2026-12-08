@@ -1,0 +1,43 @@
+# dbt profile for fdp. Lives in the project dir. Run from the REPO ROOT so relative paths resolve:
+#   uv run dbt build --project-dir warehouse/dbt --profiles-dir warehouse/dbt --target sample
+#   (or: export DBT_PROFILES_DIR=warehouse/dbt)
+# `path` is relative to the working directory (repo root), NOT to warehouse/dbt/. The warehouse/ folder must exist.
+fdp:
+  target: sample
+  outputs:
+    sample:
+      type: duckdb
+      path: warehouse/db/fdp_sample.duckdb
+      threads: 4
+      config_options:
+        # Set once when the database opens. As a per-connection `settings` entry it fails with
+        # 'Cannot switch temporary directory' once any connection has spilled (every dbt thread re-runs SET).
+        temp_directory: 'warehouse/db/.tmp'
+      settings:
+        memory_limit: "{{ env_var('FDP_DUCKDB_MEMORY_LIMIT', '6GB') }}"
+        preserve_insertion_order: false
+    full:
+      type: duckdb
+      path: warehouse/db/fdp.duckdb
+      threads: 4
+      config_options:
+        # Set once when the database opens. As a per-connection `settings` entry it fails with
+        # 'Cannot switch temporary directory' once any connection has spilled (every dbt thread re-runs SET).
+        temp_directory: 'warehouse/db/.tmp'
+      settings:
+        memory_limit: "{{ env_var('FDP_DUCKDB_MEMORY_LIMIT', '6GB') }}"
+        preserve_insertion_order: false
+    # Synthetic SCALE test (Phase 2 step 7): large generated data, git-ignored (warehouse/ is ignored).
+    #   uv run python scripts/make_sample.py --customers 200000 --articles 20000 --lines 5000000 --out warehouse/db/_scale_data
+    #   uv run dbt build --project-dir warehouse/dbt --profiles-dir warehouse/dbt --target scale -s +tag:sales
+    scale:
+      type: duckdb
+      path: warehouse/db/fdp_scale.duckdb
+      threads: 4
+      config_options:
+        # Set once when the database opens. As a per-connection `settings` entry it fails with
+        # 'Cannot switch temporary directory' once any connection has spilled (every dbt thread re-runs SET).
+        temp_directory: 'warehouse/db/.tmp'
+      settings:
+        memory_limit: "{{ env_var('FDP_DUCKDB_MEMORY_LIMIT', '6GB') }}"
+        preserve_insertion_order: false

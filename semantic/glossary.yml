@@ -1,0 +1,216 @@
+# Business glossary (docs/design.md section 7.2). Terms used across domains.
+# Keys: id, term, definition, synonyms, metrics_using, rule_refs (ids from business_rules.yml).
+# Definitions must stay consistent with business_rules.yml; change the rule first.
+# "price" is a price index, never currency.
+
+terms:
+  - id: visit
+    term: Visit
+    definition: One customer on one day in one sales channel. There is no basket or receipt id, so a visit is the closest proxy for a shopping trip.
+    synonyms: [shopping trip, basket proxy]
+    metrics_using: [visits, items_per_visit, repeat_rate]
+    rule_refs: [BR04]
+  - id: active_customer
+    term: Active customer
+    definition: A customer with at least one purchase in the reporting period. Not additive across periods or segments.
+    synonyms: [buyer, purchasing customer]
+    metrics_using: [active_customers, repeat_rate, sales_per_customer]
+    rule_refs: [BR02]
+  - id: rolling_active_customer
+    term: Rolling active customer
+    definition: A customer with at least one purchase in the last 90 days before the period end.
+    synonyms: [active 90d, 90-day active]
+    metrics_using: [active_customers_90d]
+    rule_refs: [BR02]
+  - id: new_customer
+    term: New customer
+    definition: A customer whose first purchase seen in the data falls in the period. Reported only from 2019-03-01 onward, after a warm-up of about 5.5-6 months, because the data starts on 2018-09-20.
+    synonyms: [first-time buyer, acquired customer]
+    metrics_using: [new_customers, new_share]
+    rule_refs: [BR03]
+  - id: returning_customer
+    term: Returning customer
+    definition: An active customer in the period who is not new in that period, that is, whose first purchase seen in the data is earlier.
+    synonyms: [repeat buyer, existing customer]
+    metrics_using: [returning_customers, returning_share]
+    rule_refs: [BR03]
+  - id: repeat_rate
+    term: Repeat rate
+    definition: Share of active customers with at least 2 visits in the period. Defined on visits, not on rows.
+    synonyms: [repeat purchase rate]
+    metrics_using: [repeat_rate, repeat_customers]
+    rule_refs: [BR10, BR04, BR02]
+  - id: lapsed_customer
+    term: Lapsed customer
+    definition: A customer with no purchase in the last 180 days before the as-of date or period end.
+    synonyms: [churned customer, inactive customer]
+    metrics_using: [lapsed_customers]
+    rule_refs: [BR09]
+  - id: online_share
+    term: Online share
+    definition: Online sales divided by total sales, both in price index. Depends on the channel mapping 2 = Online, which is still to be confirmed.
+    synonyms: [online penetration, e-commerce share]
+    metrics_using: [online_share, online_sales]
+    rule_refs: [BR05, BR01]
+  - id: price_index
+    term: Price index
+    definition: The scaled price value in the source. It is not real currency; compare relative changes only and never present it as money.
+    synonyms: [scaled price]
+    metrics_using: [sales, avg_item_price, sales_per_customer, online_sales, launch_week_sales]
+    rule_refs: [BR01]
+  - id: sales
+    term: Sales
+    definition: Gross sales, the sum of price index over transaction rows. Net sales is not available because there are no discount or return fields.
+    synonyms: [gross sales, revenue index]
+    metrics_using: [sales, online_sales, online_share, sales_per_customer]
+    rule_refs: [BR01]
+  - id: units
+    term: Units
+    definition: Number of transaction rows; each row is one unit sold. Identical rows are real units and are never deduplicated.
+    synonyms: [items sold, quantity]
+    metrics_using: [units, items_per_visit, avg_item_price]
+    rule_refs: [BR04]
+  - id: average_item_price
+    term: Average item price
+    definition: Sales divided by units, in price index.
+    synonyms: [AIP, average unit price index]
+    metrics_using: [avg_item_price]
+    rule_refs: [BR01]
+  - id: items_per_visit
+    term: Items per visit
+    definition: Units divided by visits. A ratio; do not sum it.
+    synonyms: [basket size proxy]
+    metrics_using: [items_per_visit]
+    rule_refs: [BR04]
+  - id: article_launch
+    term: Article launch
+    definition: The first sale date of an article in the data. Articles first seen in the first 8 weeks are excluded from lifecycle metrics because they probably launched earlier.
+    synonyms: [first sale, new article]
+    metrics_using: [new_articles, launch_week_sales]
+    rule_refs: [BR08]
+  - id: club_member
+    term: Club member
+    definition: A customer whose club_member_status in the customer table is ACTIVE; other values are PRE-CREATE and LEFT CLUB. Used as a segment dimension.
+    synonyms: [loyalty member, club_member_status]
+    metrics_using: [active_customers, sales_per_customer]
+    rule_refs: []
+  - id: iso_week
+    term: ISO week
+    definition: A week starting on Monday, numbered by the ISO 8601 standard. Incomplete weeks are flagged is_partial.
+    synonyms: [reporting week]
+    metrics_using: [sales, units, visits, launch_week_sales]
+    rule_refs: [BR06]
+  - id: as_of_date
+    term: As-of date
+    definition: The frozen clock of the platform, 2020-09-22, the last date in the data. "Today", "last 90 days" and "last 180 days" are measured from it.
+    synonyms: [frozen date, reference date]
+    metrics_using: [active_customers_90d, lapsed_customers]
+    rule_refs: [BR06, BR02, BR09]
+  - id: omnichannel_customer
+    term: Omnichannel customer
+    definition: A customer who bought in both Store and Online channels; single-channel customers bought in only one. Depends on the channel mapping.
+    synonyms: [cross-channel customer]
+    metrics_using: [omnichannel_customers, omnichannel_share]
+    rule_refs: [BR05]
+  - id: map_at_12
+    term: MAP@12
+    definition: Mean average precision at 12, the Kaggle metric for recommendations; it scores the 12 recommended articles per customer against what the customer actually bought. Reported per age band.
+    synonyms: [MAP12, mean average precision at 12]
+    metrics_using: [map_at_12, recall_at_12]
+    rule_refs: [BR07]
+  - id: preferred_channel
+    term: Preferred channel
+    definition: "The channel a customer mostly buys in over the whole history. Store when more than 60% of the customer's visits are in store, online when fewer than 40%, both when 40% to 60% inclusive. A static trait, not \"as of\" a period."
+    synonyms: [favourite channel, main channel]
+    metrics_using: [active_customers, new_customers]
+    rule_refs: [BR11, BR04, BR05]
+  - id: store_only_customer
+    term: Store-only customer
+    definition: "A customer who bought only in the Store channel within the period. Depends on the assumed channel mapping."
+    synonyms: [store-only buyer, single-channel store customer]
+    metrics_using: [store_only_customers]
+    rule_refs: [BR05]
+  - id: online_only_customer
+    term: Online-only customer
+    definition: "A customer who bought only in the Online channel within the period. Depends on the assumed channel mapping."
+    synonyms: [online-only buyer, single-channel online customer]
+    metrics_using: [online_only_customers]
+    rule_refs: [BR05]
+  - id: new_customer_unreported
+    term: New customer (unreported)
+    definition: "A customer whose first purchase seen in the data falls in the period but before the reporting start 2019-03-01. Probably an existing customer, so it is not reported as new. New + unreported + returning customers equal active customers."
+    synonyms: [warm-up first purchase, unreported new customer]
+    metrics_using: [new_customers_unreported]
+    rule_refs: [BR03]
+  - id: cohort
+    term: Cohort
+    definition: "The customers whose first purchase falls in the same month (cohort_month). Retention is the share of the cohort active in a later month, computed from mart_customer_cohort as active_customers / cohort_size. Only reportable cohorts (from 2019-03-01) are kept."
+    synonyms: [acquisition cohort, first-purchase cohort, retention curve]
+    metrics_using: [new_customers, active_customers]
+    rule_refs: [BR03]
+  - id: top1pct_concentration
+    term: Top-1% concentration
+    definition: "The share of sales made by the best-selling 1% of the articles sold in the period (at least one article), ranked by sales with ties by article id. Rank-based, never additive. Descriptive only: no stock or margin data."
+    synonyms: [assortment concentration, top 1% share, best-seller share]
+    metrics_using: [top1pct_concentration, top1pct_sales, top1pct_articles]
+    rule_refs: [BR12, BR01]
+  - id: launch_week
+    term: Launch week and lifecycle
+    definition: "The ISO week of an article's first sale in the data. The lifecycle table follows launch cohorts (first-sale week x index group) by weeks since launch. Articles first seen in the first 8 weeks of the data are launch-censored and excluded."
+    synonyms: [lifecycle, launch cohort, weeks since launch]
+    metrics_using: [new_articles]
+    rule_refs: [BR08, BR06]
+  - id: recall_at_12
+    term: Recall@12
+    definition: "For one customer, the distinct purchased articles found in the 12 recommendations divided by the distinct purchased articles in the validation window (not capped at 12); the metric is the mean over customers with at least one purchase. Complements MAP@12, which also rewards ranking."
+    synonyms: [recall at 12, recall@12, hit rate at 12]
+    metrics_using: [recall_at_12]
+    rule_refs: []
+  - id: coverage
+    term: Coverage (recommendations)
+    definition: "The share of the article catalogue that a model recommends at least once to the evaluated customers. Low coverage means the model keeps showing the same few articles."
+    synonyms: [catalogue coverage, recommendation coverage, assortment coverage]
+    metrics_using: [coverage]
+    rule_refs: []
+  - id: repurchase_share
+    term: Repurchase share
+    definition: "The share of recommended slots that are articles the customer already bought before the cutoff. NULL (not applicable) when no slot can be a repurchase, for example customers without history or a segment with no recommendations."
+    synonyms: [share of repeat recommendations, repurchase rate of recommendations]
+    metrics_using: [repurchase_share]
+    rule_refs: []
+  - id: activity_level
+    term: Activity level (recommendation segment)
+    definition: "Purchase activity of a customer at the cutoff date: new (no earlier purchase), lapsed (last purchase more than 90 days before the cutoff), active_frequent (active with at least 4 distinct purchase days in the last 365 days) or active_light (the other active customers)."
+    synonyms: [activity segment, recency segment, customer activity]
+    metrics_using: [map_at_12, recall_at_12, coverage, repurchase_share, lift_vs_popularity_map]
+    rule_refs: [BR02]
+  - id: customer_type_reco
+    term: Customer type (new vs existing)
+    definition: "At the cutoff date a customer is existing when they have purchase history before the cutoff and new when they have none (cold start: only popularity-style lists can be recommended)."
+    synonyms: [new vs existing customer, cold-start customer, customer novelty]
+    metrics_using: [map_at_12, recall_at_12, repurchase_share, lift_vs_popularity_map]
+    rule_refs: []
+  - id: lift_vs_popularity
+    term: Lift vs popularity
+    definition: "MAP@12 of a model divided by MAP@12 of the popularity baseline in the same run, breakdown and segment. Above 1 means the model beats the baseline; popularity itself is exactly 1; NULL when the popularity MAP is 0."
+    synonyms: [uplift vs popularity, lift over baseline, MAP lift]
+    metrics_using: [lift_vs_popularity_map]
+    rule_refs: []
+  - id: baseline_recommender
+    term: Baseline recommender
+    definition: "One of the five explainable recommendation models: popularity, age_band_popularity, repurchase, bought_together and blend (weighted reciprocal-rank fusion of the other four). Popularity is the baseline every other model is compared with."
+    synonyms: [baseline, recommendation model, recommender]
+    metrics_using: [map_at_12, lift_vs_popularity_map]
+    rule_refs: [BR07]
+  - id: validation_window
+    term: Validation window
+    definition: "The 7-day hold-out window 2020-09-16..2020-09-22 on which models are scored; they train on transactions up to the cutoff 2020-09-15 only. The reco domain's periods are evaluation runs of this window, not calendar periods. Results on the synthetic sample validate tooling only."
+    synonyms: [hold-out window, validation week, evaluation window, evaluation run]
+    metrics_using: [map_at_12, recall_at_12, customers_evaluated]
+    rule_refs: []
+  - id: serving_run
+    term: Serving run
+    definition: "The production-style run that trains on all data up to the as-of date (2020-09-22) and writes the top-12 recommendations per customer for the next 7 days. It has no evaluation rows (its window is in the future), so it never feeds MAP@12."
+    synonyms: [serving, prediction run, scoring run]
+    metrics_using: []
+    rule_refs: []

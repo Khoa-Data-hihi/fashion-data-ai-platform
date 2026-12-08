@@ -1,0 +1,187 @@
+# Product semantic layer (docs/design.md 7.2). Metrics are computed from the product marts; ratios are never stored.
+# Money is a price index, never currency (BR01). All metrics are draft until golden questions certify them.
+# Extra table (not a metrics table, ignored by the loader): mart_product_lifecycle, see extra_tables and period_notes.
+domain: product
+tables:
+  period:  gold.mart_product_metrics_period
+  daily:   gold.mart_product_metrics_daily
+  periods: gold.mart_product_period
+  status:  gold.mart_product_data_status
+
+extra_tables:
+  lifecycle:
+    table: gold.mart_product_lifecycle
+    grain: "first_sale_week x index_group x weeks_since_launch (launch-censored articles excluded, BR08)"
+    columns: [first_sale_week, index_group, weeks_since_launch, cohort_articles, articles_active, sales, units, is_partial]
+    usage: "Sell-through and sales per article are computed at query time. Never sum cohort_articles over weeks_since_launch."
+
+period_notes: |
+  How to query gold.mart_product_metrics_period (one row per period x grid row):
+  1. Pick the period: period_type (ltd | week | month) plus period_label (e.g. '2020-W12', '2020-03') or a
+     period_start range. LTD covers the whole data (2018-09-20 to as_of_date).
+  2. Pick the grid with the `breakdown` column. breakdown = '(All)' is the ONE total row of the period (every
+     dimension column is '(All)'). breakdown = '<dimension id>' holds one row per value of that single dimension,
+     the other four dimension columns being '(All)'. Always filter on breakdown, never only on the value column.
+  3. One dimension at a time. The daily mart carries only index_group and product_type, and only the additive
+     measures (sales, units, lines).
+  4. Each article has exactly ONE value per dimension, so articles_sold, new_articles, sales and units add up across
+     the values of ONE dimension (the sum equals the '(All)' row). articles_sold never adds up across periods
+     (distinct articles). top1pct_sales and top1pct_articles are rank-based inside each row and never additive:
+     do not sum them across dimension values or periods.
+  5. new_articles = articles whose first sale date is inside the period AND that are not launch-censored: articles
+     first sold within the first 8 weeks of the data are excluded because they probably launched earlier (BR08).
+  6. Top 1%: inside each period x grid row articles are ranked by sales descending (ties by article_id ascending);
+     top1pct_articles = max(1, ceil(0.01 x articles_sold)) articles (BR12); top1pct_sales is their sales. The
+     boundary is exact, ties are not all included.
+  7. Ratios (period_ratio) are computed at query time from the base columns of the SAME row. Never average stored ratios.
+  8. Lifecycle: gold.mart_product_lifecycle (first_sale_week x index_group x weeks_since_launch) feeds launch
+     curves; see extra_tables.
+  9. Cite data_through and flag is_partial periods (BR06). Weeks are ISO weeks starting Monday. No web, stock or
+     margin data: concentration is descriptive only.
+
+dimensions:
+  index_group:
+    column: index_group
+    label: Index group
+    total_value: "(All)"
+    synonyms: [index, assortment, division, department group]
+    values: ["Ladieswear", "Divided", "Menswear", "Sport", "Baby/Children"]
+    depends_on: [silver.articles.index_group_name]
+    in_daily_mart: true
+    description: "Top of the assortment hierarchy (Ladieswear, Divided, Menswear, Sport, Baby/Children)."
+  product_type:
+    column: product_type
+    label: Product type
+    total_value: "(All)"
+    synonyms: [type, article type]
+    depends_on: [silver.articles.product_type_name]
+    in_daily_mart: true
+    description: "Product type of the article (for example Trousers, Dress)."
+  garment_group:
+    column: garment_group
+    label: Garment group
+    total_value: "(All)"
+    synonyms: [garment type, garment category]
+    depends_on: [silver.articles.garment_group_name]
+    in_daily_mart: false
+    description: "Garment group of the article."
+  colour_group:
+    column: colour_group
+    label: Colour group
+    total_value: "(All)"
+    synonyms: [colour, color, color group]
+    depends_on: [silver.articles.colour_group_name]
+    in_daily_mart: false
+    description: "Colour group of the article."
+  department:
+    column: department
+    label: Department
+    total_value: "(All)"
+    synonyms: [dept]
+    depends_on: [silver.articles.department_name]
+    in_daily_mart: false
+    description: "Department of the article."
+
+metrics:
+  articles_sold:
+    kind: period_base
+    column: articles_sold
+    label: "Articles sold"
+    unit: "articles"
+    formula: "COUNT(DISTINCT transactions.article_id)"
+    depends_on: [silver.transactions.article_id, silver.transactions.t_dat]
+    additivity: non_additive
+    additive_across: [index_group, product_type, garment_group, colour_group, department]
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_breakdown_product_articles_sold_by_colour_group_w10..gq_product_refuses_daily_for_articles_sold (32 passing)
+    description: "Distinct articles with at least one sale in the period. Adds up across the values of ONE product dimension (one value per article) but never across periods. Not in the daily mart."
+  new_articles:
+    kind: period_base
+    column: new_articles
+    label: "New articles"
+    unit: "articles"
+    formula: "COUNT(DISTINCT article_id) WHERE first sale date in the period AND NOT launch-censored"
+    depends_on: [silver.transactions.article_id, silver.transactions.t_dat]
+    additivity: additive
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_product_all_ltd_total..gq_product_br08_launch_censoring_ltd (27 passing)
+    description: "Articles whose first sale seen in the data falls in the period, excluding articles first sold in the first 8 weeks of the data (launch-censored, BR08). An article is new once, so it adds up across weeks and dimension values. Period mart only."
+  sales:
+    kind: period_base
+    column: sales
+    daily_column: sales
+    label: "Sales (price index)"
+    unit: "price index"
+    formula: "SUM(transactions.price)"
+    depends_on: [silver.transactions.price, silver.transactions.t_dat]
+    additivity: additive
+    grain: [day, index_group, product_type]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_breakdown_product_sales_by_index_group_and_type_w16..gq_product_refuses_two_dimensions_in_period_mart (35 passing)
+    description: "Gross sales: sum of the scaled price (BR01). Price index, not currency. Same definition as the sales domain. Additive across days and across values of one product dimension."
+  units:
+    kind: period_base
+    column: units
+    daily_column: units
+    label: "Units"
+    unit: "units"
+    formula: "COUNT(transactions rows)"
+    depends_on: [silver.transactions.article_id, silver.transactions.t_dat]
+    additivity: additive
+    grain: [day, index_group, product_type]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_product_all_ltd_total..gq_product_articles_sold_adds_across_one_dimension (30 passing)
+    description: "Units sold: number of transaction rows, one row per unit. Same definition as the sales domain. Additive."
+  top1pct_sales:
+    kind: period_base
+    column: top1pct_sales
+    label: "Sales of the top 1% articles (price index)"
+    unit: "price index"
+    formula: "SUM(article sales) over the top max(1, ceil(0.01 x articles_sold)) articles by sales in the row"
+    depends_on: [silver.transactions.article_id, silver.transactions.price, silver.transactions.t_dat]
+    additivity: non_additive
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_product_all_ltd_total..gq_product_concentration_by_index_group_ltd (28 passing)
+    description: "Sales of the best-selling 1% of articles inside the row (BR12, price index per BR01). Ranked within each period and grid row, ties by article_id ascending. Rank-based: never sum across periods or dimension values."
+  top1pct_articles:
+    kind: period_base
+    column: top1pct_articles
+    label: "Articles in the top 1%"
+    unit: "articles"
+    formula: "max(1, ceil(0.01 x articles_sold))"
+    depends_on: [silver.transactions.article_id, silver.transactions.t_dat]
+    additivity: non_additive
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_product_all_ltd_total..gq_product_top1pct_not_additive_across_dimension (29 passing)
+    description: "Number of articles counted in the top 1% of the row: max(1, ceil(1% of articles_sold)) (BR12). Rank-based, never additive."
+  top1pct_concentration:
+    kind: period_ratio
+    numerator: top1pct_sales
+    denominator: sales
+    label: "Top 1% sales concentration"
+    unit: "%"
+    percent: true
+    formula: "top1pct_sales / sales"
+    depends_on: [silver.transactions.article_id, silver.transactions.price]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_product_all_ltd_total..gq_product_explain_top1pct_concentration (27 passing)
+    description: "Share of sales made by the top 1% of articles in the row (BR12; price index, BR01). Fraction; percent: true means display x 100. Each row has its own top 1%, so rows are not comparable like additive parts; do not sum or average. Descriptive only: no stock or margin data."
+  avg_sales_per_article:
+    kind: period_ratio
+    numerator: sales
+    denominator: articles_sold
+    label: "Average sales per article (price index)"
+    unit: "price index"
+    formula: "sales / articles_sold"
+    depends_on: [silver.transactions.price, silver.transactions.article_id]
+    additivity: ratio
+    grain: [period, breakdown]
+    owner: analytics
+    status: certified  # certified 2026-12-07 by golden questions gq_product_all_ltd_total..gq_product_avg_sales_per_article_is_ratio (25 passing)
+    description: "Sales divided by distinct articles sold, in price index per article (BR01). A ratio: recompute from the row's sales and articles_sold; do not sum."

@@ -1,0 +1,89 @@
+skill: analysis-weekly-business-review
+report: docs/reports/2026-12-07-weekly-business-review-w38.md
+inputs: week=2020-W38, compare_with=2020-W37, lookback_weeks=8
+data_through: '2020-09-22'
+required_sections:
+- Summary
+- Evidence index
+- KPI tiles
+- Drivers
+- Caveats
+- Next questions
+required_text:
+- synthetic
+- BR05
+notes: 'EXACT on the committed synthetic sample: the expected numbers are copied from the skill''s `## Golden run` table (not from the report) and compared with fresh
+  tool output; the precheck re-executes every evidence entry of the report. They validate tooling, not H&M facts.'
+key_numbers:
+- id: N1
+  label: Sales W38
+  tool: query_metrics
+  args:
+    metrics:
+    - sales
+    - units
+    - active_customers
+    - online_share
+    - avg_item_price
+    period_type: week
+    periods:
+    - 2020-W37
+    - 2020-W38
+  path: data[period=2020-W38].metrics.sales
+  expected: 72.9709
+  abs_tolerance: 5.0001e-05
+  evidence_id: E2
+- id: N2
+  label: Change of sales
+  tool: compare_periods
+  args:
+    metric: sales
+    period_type: week
+    p1: 2020-W37
+    p2: 2020-W38
+    dim: sales_channel
+    domain: sales
+  path: total.pct_change
+  expected: -6.57
+  abs_tolerance: 0.005000001
+  evidence_id: E3
+- id: N3
+  label: Online share W38
+  tool: query_metrics
+  args:
+    metrics:
+    - sales
+    - units
+    - active_customers
+    - online_share
+    - avg_item_price
+    period_type: week
+    periods:
+    - 2020-W37
+    - 2020-W38
+  path: data[period=2020-W38].metrics.online_share
+  expected: 0.30763087
+  abs_tolerance: 6.0e-09
+  evidence_id: E9
+- id: N4
+  label: Items per visit share of the change
+  tool: analyze_rca
+  args:
+    metric: sales
+    period_type: week
+    p1: 2020-W37
+    p2: 2020-W38
+    domain: sales
+  path: kpi_split.drivers[driver=items_per_visit].explains_pct
+  expected: 83.71
+  abs_tolerance: 0.005000001
+  evidence_id: E12
+- id: N5
+  label: Online-share alert move
+  tool: list_alerts
+  args:
+    lookback_weeks: 8
+  path: alerts[rule=A9].evidence.change_pp
+  expected: 6.14
+  abs_tolerance: 0.005000001
+  evidence_id: E18
