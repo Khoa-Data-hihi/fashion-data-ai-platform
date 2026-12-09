@@ -245,7 +245,8 @@ def test_alerts_replay_shows_causes_and_rule_states(live):
     for rule in ("A5", "A9"):
         cards = page.locator(f".al-cards .al-card[data-rule='{rule}']")
         assert cards.count() == sum(a["rule"] == rule for a in data["alerts"]) >= 1
-        assert cards.first.locator("[data-role='drivers'] svg").count() >= 1
+        # Cards are built detached, so each chart is drawn one animation frame after the card appears.
+        cards.first.locator("[data-role='drivers'] svg").first.wait_for()
         assert "Suggested action" in cards.first.inner_text()
         assert cards.first.locator("[data-role='board-link']").count() == 1  # each alert ends with one action
     assert page.locator("[data-rule-status]").count() == 6
