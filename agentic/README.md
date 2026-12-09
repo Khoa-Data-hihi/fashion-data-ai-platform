@@ -34,15 +34,18 @@ The real agent files stay where the tools expect them; this page maps them. Desi
 |---|---|---|
 | `data-engineer` | Build & optimise the data pipeline: download, sample, dbt silver/gold/marts, data definitions, Airflow DAG | `build-dbt-model`, `build-data-definitions`, `build-add-domain`, `build-airflow-dag`, `optimize-performance` |
 | `app-engineer` | Build & optimise Python apps: MCP server and tools, recommendations, RAG, portal API, optional Ask AI | `build-mcp-tool`, `optimize-performance`, `review-code` |
-| `semantic-steward` | Semantic layer, glossary, business rules, question-tree structure; reviews definitions | `build-metric`, `build-business-rule`, `build-question-tree`, `build-data-definitions` |
-| `business-analyst` | Frame business problems, KPI and question trees, playbooks, analysis skills, draft reports | `build-question-tree`, `build-analysis-skill` |
-| `ui-ux-builder` | Portal UI/UX: guidelines, pages, charts, accessibility, screenshots | `build-portal-page`, `optimize-performance` |
-| `qa-eval-engineer` | Tests, golden questions, rule tests, evals; runs verification; writes the build log | `build-eval-case`, `ops-verify-and-log` |
+| `semantic-steward` | Semantic layer, glossary, business rules, question-tree structure; reviews definitions | `build-metric`, `build-business-rule`, `build-question-tree`, `build-data-definitions`, `build-add-domain` |
+| `business-analyst` | Frame business problems, KPI and question trees, playbooks, analysis skills, draft reports | the six `analysis-*` skills, `build-question-tree`, `build-analysis-skill` |
+| `ui-ux-builder` | Portal UI/UX: guidelines, pages, charts, accessibility, screenshots | `build-portal-page`, `dataviz`, `optimize-performance` |
+| `qa-eval-engineer` | Tests, golden questions, rule tests, evals; runs verification; writes the build log | `build-eval-case`, `ops-verify-and-log`, `review-code` |
 | `code-reviewer` | Read-only review: correctness, SQL safety, privacy, performance | `review-code`, `optimize-performance` |
 | `alignment-auditor` | Checks that all agents' outputs agree with each other and with the decisions | `audit-alignment` |
 | `docs-writer` | README, docs, ADRs, retros | `ops-verify-and-log` |
 
 The main session itself uses `run-phase` (orchestration) and closes every task with `ops-verify-and-log`.
+`code-reviewer`, `alignment-auditor`, `docs-writer` and `ui-ux-builder` run on `model: sonnet` to save tokens; the
+other agents inherit the main session's model because their mistakes are costly (data, definitions, tests, tools).
+Every agent loads a skill with the Skill tool, or reads `.claude/skills/<name>/SKILL.md` when that tool is unavailable.
 
 ## How to run a phase
 1. Open the plan, e.g. [`plans/phase-00-data-discovery.md`](plans/phase-00-data-discovery.md), and check its entry criteria.
